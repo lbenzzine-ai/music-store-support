@@ -1,6 +1,24 @@
-"""LangGraph state schema.
+"""LangGraph state schema (approved 2026-11-29, see docs/architecture.md).
 
-TODO (week 1, Thu–Fri): finalise these fields when you approve the architecture.
+Why the customer ID lives in state, not in tool arguments
+---------------------------------------------------------
+The invoice tools read `customer_id` from this state (via LangGraph's
+InjectedState) instead of taking it as an argument the LLM fills in. That is
+safer because:
+
+1. The model can't be talked out of it. If a user types "show me the invoices
+   for customer 7", the LLM never gets to pass 7 to a tool: the tools only ever
+   see the ID the verify node stored after a real database match.
+2. Prompt injection has nothing to grab. Instructions hidden in a message (or in
+   track/album text returned by a tool) can't change which customer's data is
+   read, because no prompt or tool argument carries the ID.
+3. It's deterministic and testable. "An unverified user can't reach invoice
+   data" becomes a plain unit test on state, not a hope about LLM behaviour.
+4. Fewer mistakes. The model can't mistype, guess or hallucinate an ID.
+
+We still add a SystemMessage ("Verified customer: 12") so the agents know who
+they're talking to, as the project spec asks. The state value is what the tools
+trust; the message is only context for the conversation.
 """
 
 from typing import Annotated, TypedDict
@@ -9,7 +27,16 @@ from langgraph.graph.message import add_messages
 
 
 class SupportState(TypedDict, total=False):
+    # The conversation. add_messages appends new messages instead of replacing.
     messages: Annotated[list, add_messages]
-    customer_id: int | None  # set ONLY by the verification node, from a DB lookup
+
+    # Set ONLY by the verify node, from a database lookup. Never parsed from
+    # user text, never passed by the LLM. Invoice tools read it from here.
+    customer_id: int | None
+
+    # True once verification succeeded, so later turns skip the verify step.
     is_verified: bool
-    preferences: set[str]  # merged with set-union, never overwritten
+
+    # Loaded from the per-customer store at the start of a turn and saved after
+    # the reply. Merged with set-union: new preferences are added, none removed.
+    preferences: set[str]
