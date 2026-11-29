@@ -1,0 +1,157 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Model call tracker</title>
+<style>
+  :root { --bg:#1e1e1e; --panel:#252526; --ink:#e6e9ee; --muted:#8b949e; --accent:#d97757; --db:#6fa8dc; --ok:#8fa98f; --err:#e39b9b; --line:#3a3f47; }
+  html,body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 -apple-system, "Segoe UI", sans-serif; }
+  .wrap { padding:14px 16px; max-width:720px; }
+  h1 { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  .stats { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-bottom:14px; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  .stat small { display:block; color:var(--muted); font-size:11px; } .stat b { font-size:16px; font-variant-numeric:tabular-nums; }
+  .node { background:var(--panel); border:2px solid var(--line); border-radius:10px; padding:6px 12px; display:flex; align-items:center; gap:10px; transition:border-color .25s, box-shadow .25s; }
+  .node.on { border-color:var(--accent); box-shadow:0 0 0 3px rgba(217,119,87,.18); }
+  .node.db.on { border-color:var(--db); box-shadow:0 0 0 3px rgba(111,168,220,.18); }
+  .node .ic { width:30px; height:30px; border-radius:50%; background:#2d3139; display:grid; place-items:center; font-size:15px; }
+  .node b { display:block; font-size:14px; } .node small { color:var(--muted); font-size:12px; }
+  .link { position:relative; height:38px; margin-left:28px; border-left:2px solid var(--line); }
+  .dot { position:absolute; left:-7px; width:12px; height:12px; border-radius:50%; background:var(--accent); opacity:0; top:0; }
+  .dot.dbdot { background:var(--db); } .dot.back { background:#e6e9ee; }
+  .dot.down { animation:down .9s ease-in-out forwards; } .dot.up { animation:up .9s ease-in-out forwards; }
+  @keyframes down { from{top:-6px;opacity:1} to{top:30px;opacity:1} } @keyframes up { from{top:30px;opacity:1} to{top:-6px;opacity:1} }
+  .lab { position:absolute; left:14px; top:10px; font:12px/1 ui-monospace, Menlo, monospace; color:var(--ink); background:#2d3139; padding:4px 8px; border-radius:6px; opacity:0; transition:opacity .2s; white-space:nowrap; }
+  .lab.show { opacity:1; }
+  table { width:100%; border-collapse:collapse; margin-top:14px; font:12px/1.5 ui-monospace, Menlo, monospace; }
+  th { text-align:left; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); padding:3px 6px; }
+  td { padding:3px 6px; border-bottom:1px solid #2b2f36; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .log { margin-top:12px; font:11.5px/1.5 ui-monospace, Menlo, monospace; color:var(--muted); border-top:1px solid var(--line); padding-top:6px; white-space:pre; overflow:hidden; }
+  .log .ok { color:var(--ok); } .log .err { color:var(--err); } .log .db { color:var(--db); }
+  .hint { color:var(--muted); font-size:12px; margin-top:10px; }
+</style>
+<div class="wrap">
+  <h1>Model call tracker</h1>
+  <div class="stats">
+    <div class="stat"><small>Model calls</small><b id="s-calls">0</b></div>
+    <div class="stat"><small>Tokens in</small><b id="s-in">0</b></div>
+    <div class="stat"><small>Tokens out</small><b id="s-out">0</b></div>
+    <div class="stat"><small>Est. cost</small><b id="s-cost">$0.0000</b></div>
+    <div class="stat"><small>Avg latency</small><b id="s-lat">–</b></div>
+  </div>
+
+  <div class="node" id="n-api"><div class="ic">☁</div><div><b>OpenAI API</b><small id="api-model">runs the model</small></div></div>
+  <div class="link"><div class="dot" id="d1"></div><div class="lab" id="t1"></div></div>
+  <div class="node" id="n-app"><div class="ic">🐍</div><div><b>Music store app</b><small id="app-agent">waiting for a question</small></div></div>
+  <div class="link"><div class="dot dbdot" id="d2"></div><div class="lab" id="t2"></div></div>
+  <div class="node db" id="n-db"><div class="ic">🎵</div><div><b>Chinook DB</b><small id="db-tool">tools run parameterized SQL</small></div></div>
+
+  <table>
+    <thead><tr><th>Agent</th><th class="n">Calls</th><th class="n">Tokens in</th><th class="n">Tokens out</th><th class="n">Est. cost</th><th class="n">Avg ms</th></tr></thead>
+    <tbody id="agents"></tbody>
+  </table>
+
+  <div class="log" id="log"></div>
+  <div class="hint">Reads trace.jsonl every 0.25s. Message text is never logged.</div>
+</div>
+<script>
+  const q = (s) => document.querySelector(s);
+  let seen = 0, latencySum = 0, latencyN = 0;
+  const totals = { calls: 0, tin: 0, tout: 0, cost: 0 };
+  const agents = {};
+
+  const on = (id) => { document.querySelectorAll('.node').forEach(n => n.classList.remove('on')); if (id) q(id).classList.add('on'); };
+  const travel = (link, label, dir, back) => {
+    const d = q('#d' + link), t = q('#t' + link);
+    d.className = 'dot' + (link === 2 ? ' dbdot' : '') + (back ? ' back' : '');
+    void d.offsetWidth; d.classList.add(dir);
+    t.textContent = label; t.classList.add('show');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+  };
+  const log = (txt, cls) => {
+    const l = q('#log'), e = document.createElement('div');
+    e.textContent = txt; if (cls) e.className = cls; l.appendChild(e);
+    while (l.children.length > 10) l.removeChild(l.firstChild);
+  };
+  const fmt = (n) => n.toLocaleString();
+  const money = (n) => '$' + n.toFixed(4);
+  const time = (ts) => new Date(ts * 1000).toLocaleTimeString();
+
+  function render() {
+    q('#s-calls').textContent = fmt(totals.calls);
+    q('#s-in').textContent = fmt(totals.tin);
+    q('#s-out').textContent = fmt(totals.tout);
+    q('#s-cost').textContent = money(totals.cost);
+    q('#s-lat').textContent = latencyN ? Math.round(latencySum / latencyN) + ' ms' : '–';
+    q('#agents').innerHTML = Object.entries(agents).map(([name, a]) =>
+      `<tr><td>${name}</td><td class="n">${a.calls}</td><td class="n">${fmt(a.tin)}</td><td class="n">${fmt(a.tout)}</td><td class="n">${money(a.cost)}</td><td class="n">${Math.round(a.ms / a.calls)}</td></tr>`
+    ).join('');
+  }
+
+  function reset() {
+    seen = 0; latencySum = 0; latencyN = 0;
+    Object.assign(totals, { calls: 0, tin: 0, tout: 0, cost: 0 });
+    for (const k in agents) delete agents[k];
+    q('#log').innerHTML = ''; on(null); render();
+  }
+
+  function handle(ev) {
+    if (ev.event === 'start') {
+      const keep = seen; reset(); seen = keep;
+      log(time(ev.ts) + '  $ python ' + (ev.script || 'app'));
+    }
+    if (ev.event === 'request') {
+      q('#app-agent').textContent = ev.agent + ' is asking the model';
+      q('#api-model').textContent = ev.model;
+      on('#n-app'); travel(1, ev.agent + ' → ' + ev.model, 'up', false);
+      setTimeout(() => on('#n-api'), 900);
+      log(time(ev.ts) + '  → ' + ev.agent.padEnd(14) + ' model=' + ev.model + '  messages=' + ev.messages);
+    }
+    if (ev.event === 'response') {
+      const ok = ev.status < 400;
+      if (ok) {
+        totals.calls++; totals.tin += ev.tokens_in; totals.tout += ev.tokens_out; totals.cost += ev.cost;
+        latencySum += ev.latency_ms; latencyN++;
+        const a = agents[ev.agent] ||= { calls: 0, tin: 0, tout: 0, cost: 0, ms: 0 };
+        a.calls++; a.tin += ev.tokens_in; a.tout += ev.tokens_out; a.cost += ev.cost; a.ms += ev.latency_ms;
+        render();
+      }
+      const decision = ev.decision === 'tool' ? 'wants tool: ' + ev.tool_calls.join(', ') : 'final answer';
+      const label = ok ? ev.status + '  ' + decision : ev.status + '  error';
+      setTimeout(() => { travel(1, label, 'down', true); setTimeout(() => on('#n-app'), 900); }, 200);
+      log(time(ev.ts) + '  ← ' + (ok
+        ? ev.status + '  ' + decision + '  tokens ' + ev.tokens_in + '/' + ev.tokens_out + '  ' + ev.latency_ms + 'ms  ' + money(ev.cost)
+        : ev.status + '  ' + (ev.error || 'error')), ok ? 'ok' : 'err');
+    }
+    if (ev.event === 'tool_start') {
+      q('#db-tool').textContent = ev.tool + '(' + ev.args.replace(/^\{|\}$/g, '') + ')';
+      on('#n-app'); travel(2, ev.tool, 'down', false);
+      setTimeout(() => on('#n-db'), 900);
+      log(time(ev.ts) + '  ⇣ ' + ev.tool + ' ' + ev.args, 'db');
+    }
+    if (ev.event === 'tool_end') {
+      const rows = ev.rows === null || ev.rows === undefined ? 'done' : ev.rows + ' rows';
+      setTimeout(() => { travel(2, rows, 'up', true); setTimeout(() => on('#n-app'), 900); }, 200);
+      log(time(ev.ts) + '  ⇡ ' + ev.tool + '  ' + rows + '  ' + ev.latency_ms + 'ms', 'db');
+    }
+  }
+
+  const queue = [];
+  function play() {
+    if (queue.length > 30) { while (queue.length) handle(queue.shift()); }
+    else if (queue.length) handle(queue.shift());
+    setTimeout(play, queue.length ? 700 : 150);
+  }
+
+  async function poll() {
+    try {
+      const r = await fetch('trace.jsonl?' + Date.now(), { cache: 'no-store' });
+      const lines = (await r.text()).trim().split('\n').filter(Boolean);
+      if (lines.length < seen) { queue.length = 0; reset(); }
+      for (const line of lines.slice(seen)) queue.push(JSON.parse(line));
+      seen = lines.length;
+    } catch (e) { /* file not there yet */ }
+    setTimeout(poll, 250);
+  }
+  render();
+  poll();
+  play();
+</script>
