@@ -1,17 +1,79 @@
 """Chinook database loader: in-memory SQLite through SQLAlchemy.
 
-TODO (week 1, Sat): download the Chinook SQL script, load it into an in-memory
-SQLite engine, and expose a single shared engine.
+How it works
+------------
+1. The first time, the Chinook SQL script is downloaded from GitHub and cached
+   in data/Chinook_Sqlite.sql (git-ignored), so later runs work offline.
+2. The script is run into ONE in-memory SQLite connection.
+3. A SQLAlchemy engine wraps that connection with StaticPool, so every part of
+   the app (agents, tools, Gradio threads) sees the same database.
 
 Rule for the whole project: every query uses sqlalchemy.text() with bound
-parameters. No f-strings or string concatenation in SQL.
+parameters (:name). Never build SQL with f-strings or string concatenation.
+
+Check it from the command line:
+    python -m music_support.db
 """
 
-from sqlalchemy import Engine
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import requests
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.pool import StaticPool
+
+from music_support.config import CHINOOK_URL
+
+CACHE_PATH = Path(__file__).resolve().parent.parent / "data" / "Chinook_Sqlite.sql"
 
 _engine: Engine | None = None
 
 
+def _load_script() -> str:
+    """Return the Chinook SQL script, downloading and caching it if needed."""
+    if not CACHE_PATH.exists():
+        response = requests.get(CHINOOK_URL, timeout=60)
+        response.raise_for_status()
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_PATH.write_bytes(response.content)
+    # utf-8-sig strips the byte-order mark the file starts with.
+    return CACHE_PATH.read_bytes().decode("utf-8-sig")
+
+
 def get_engine() -> Engine:
     """Return the shared in-memory engine, loading Chinook on first use."""
-    raise NotImplementedError("Chinook loader is a week 1 Saturday task.")
+    global _engine
+    if _engine is None:
+        connection = sqlite3.connect(":memory:", check_same_thread=False)
+        connection.executescript(_load_script())
+        _engine = create_engine(
+            "sqlite://",
+            creator=lambda: connection,
+            poolclass=StaticPool,
+        )
+    return _engine
+
+
+def run_query(sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Run a parameterized query and return rows as dictionaries.
+
+    Example:
+        run_query("SELECT Name FROM Artist WHERE Name LIKE :pattern",
+                  {"pattern": "%Miles%"})
+    """
+    with get_engine().connect() as conn:
+        result = conn.execute(text(sql), params or {})
+        return [dict(row) for row in result.mappings()]
+
+
+def table_counts() -> dict[str, int]:
+    """Row counts for the main tables, used to check the load worked."""
+    tables = ["Artist", "Album", "Track", "Genre", "Customer", "Invoice", "InvoiceLine", "Employee"]
+    # Table names come from the fixed list above, never from user input.
+    return {t: run_query(f"SELECT COUNT(*) AS n FROM {t}")[0]["n"] for t in tables}
+
+
+if __name__ == "__main__":
+    for table, count in table_counts().items():
+        print(f"{table:<12} {count:>6}")
