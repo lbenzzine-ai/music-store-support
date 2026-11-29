@@ -1,0 +1,15 @@
+# Python 3.12 only (3.13 breaks Gradio via the removed audioop module)
+langgraph>=0.2
+langgraph-supervisor>=0.0.20
+langchain>=0.3
+langchain-openai>=0.2
+openai>=1.40
+sqlalchemy>=2.0
+pydantic>=2.7
+gradio>=5.0
+python-dotenv>=1.0
+requests>=2.31
+
+# dev
+pytest>=8.0
+ruff>=0.5
