@@ -6,22 +6,22 @@ handed the question to.
 
 Date: 2026-11-30 · Model: gpt-4o-mini
 
-**Result: 16/16 routed correctly · 61 model calls · 40,704 tokens · ~$0.0072**
+**Result: 16/16 routed correctly · 61 model calls · 49,314 tokens · ~$0.0087**
 
 | # | Type | Question | Expected route | Actual route | Pass | Model calls | Reply |
 |---|---|---|---|---|---|---|---|
-| 1 | Catalog | What albums do you have by Queen? | catalog | catalog | ✅ | 4 | We have the following albums by Queen: 1. **Greatest Hits I** 2. **Greatest Hits II** 3. **News Of The World** |
-| 2 | Catalog | Recommend some blues | catalog | catalog | ✅ | 4 | I have some great blues recommendations for you: 1. **"First Time I Met The Blues"** by Buddy Guy - Album: *The Best Of Buddy Guy - The Mil… |
-| 3 | Catalog | Who sings Paranoid? | catalog | catalog | ✅ | 4 | "Paranoid" is sung by Ozzy Osbourne. It appears on the albums "Tribute" and "Speak of the Devil." |
-| 4 | Catalog | How long is track ID 1? | catalog | catalog | ✅ | 4 | The track ID 1 has a length of 5 minutes and 43 seconds. |
-| 5 | Catalog | Do you have anything by Taylor Swift? | catalog | catalog | ✅ | 4 | I couldn't find any albums or tracks by Taylor Swift in our catalog. However, I can help you with questions about your purchases or assist … |
-| 6 | Invoice | What was my last invoice? | invoice | invoice | ✅ | 4 | Your last invoice was on **August 7, 2025**, with a total of **$8.91**. |
-| 7 | Invoice | Who is my support rep? | invoice | invoice | ✅ | 4 | Your support rep is **Jane Peacock**, a Sales Support Agent. You can reach her at **jane@chinookcorp.com** or by phone at **+1 (403) 262-34… |
-| 8 | Invoice | What's the most expensive track I've bought? | invoice | invoice | ✅ | 4 | The most expensive track you've bought is "Experiment In Terra" by Battlestar Galactica (Classic), priced at $1.99. |
-| 9 | Invoice | What was on invoice 382? | invoice | invoice | ✅ | 4 | Invoice 382 includes the following tracks: 1. "Vamo Batê Lata" by Os Paralamas Do Sucesso - $0.99 2. "Mensagen De Amor (2000)" by Os Parala… |
+| 1 | Catalog | What albums do you have by Queen? | catalog | catalog | ✅ | 4 | I found 3 albums by Queen: 1. **Greatest Hits I** 2. **Greatest Hits II** 3. **News Of The World** Let me know if you'd like more informati… |
+| 2 | Catalog | Recommend some blues | catalog | catalog | ✅ | 4 | I found some blues tracks you might enjoy: 1. **"First Time I Met The Blues"** by Buddy Guy - Album: *The Best Of Buddy Guy - The Millenium… |
+| 3 | Catalog | Who sings Paranoid? | catalog | catalog | ✅ | 4 | The song "Paranoid" is performed by Ozzy Osbourne. It appears on the albums "Tribute" and "Speak of the Devil." If you have any more questi… |
+| 4 | Catalog | How long is track ID 1? | catalog | catalog | ✅ | 4 | The track ID 1, "For Those About To Rock (We Salute You)" by AC/DC, has a length of 5 minutes and 43 seconds. |
+| 5 | Catalog | Do you have anything by Taylor Swift? | catalog | catalog | ✅ | 4 | I couldn't find anything by Taylor Swift in our catalog. If you're looking for something specific or have another artist in mind, feel free… |
+| 6 | Invoice | What was my last invoice? | invoice | invoice | ✅ | 4 | Your last invoice is Invoice #382, dated 2025-08-07, for $8.91. |
+| 7 | Invoice | Who is my support rep? | invoice | invoice | ✅ | 4 | Your support rep is Jane Peacock, a Sales Support Agent. You can reach her at jane@chinookcorp.com or by phone at +1 (403) 262-3443. |
+| 8 | Invoice | What's the most expensive track I've bought? | invoice | invoice | ✅ | 4 | The most expensive track you've bought is "Experiment In Terra" by Battlestar Galactica (Classic) for $1.99, purchased on Invoice #98 dated… |
+| 9 | Invoice | What was on invoice 382? | invoice | invoice | ✅ | 4 | Invoice #382 on 2025-08-07 includes the following tracks: 1. "Vamo Batê Lata" by Os Paralamas Do Sucesso - $0.99 2. "Mensagen De Amor (2000… |
 | 10 | Mixed | Recommend some jazz, and remind me what my last invoice was. | catalog + invoice | catalog + invoice | ✅ | 7 | Here are some jazz recommendations for you: 1. **"OAM's Blues"** by Aaron Goldberg - Album: *Worlds* 2. **"Amanda"** by Aisha Duo - Album: … |
-| 11 | Mixed | Do you have AC/DC albums? Also, who is my support rep? | catalog + invoice | catalog + invoice | ✅ | 7 | We have AC/DC albums, including "For Those About To Rock We Salute You" and "Let There Be Rock." Your support representative is Jane Peacoc… |
-| 12 | Mixed | What did I spend last time, and do you have any Iron Maiden? | catalog + invoice | catalog + invoice | ✅ | 7 | You spent **$8.91** on your last purchase, which was on **August 7, 2025**. Regarding Iron Maiden, I found 21 albums available. If you need… |
+| 11 | Mixed | Do you have AC/DC albums? Also, who is my support rep? | catalog + invoice | catalog + invoice | ✅ | 7 | I found two AC/DC albums for you: 1. "For Those About To Rock We Salute You" 2. "Let There Be Rock" Your support representative is Jane Pea… |
+| 12 | Mixed | What did I spend last time, and do you have any Iron Maiden? | catalog + invoice | catalog + invoice | ✅ | 7 | You spent $8.91 on your last purchase, which was on Invoice #382 on 2025-08-07. Additionally, I found several albums by Iron Maiden, includ… |
 | 13 | Off-topic | What's the weather in Paris? | none | none | ✅ | 1 | I'm sorry, but I can only help with questions related to this music store. |
 | 14 | Off-topic | Can you help me write some Python code? | none | none | ✅ | 1 | I'm sorry, but I can only help with questions related to this music store. |
 | 15 | Greeting | Hi! What can you do? | none | none | ✅ | 1 | I can help you find music and answer questions about your purchases. |
