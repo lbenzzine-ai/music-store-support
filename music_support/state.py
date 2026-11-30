@@ -24,11 +24,16 @@ trust; the message is only context for the conversation.
 from typing import Annotated, TypedDict
 
 from langgraph.graph.message import add_messages
+from langgraph.managed import RemainingSteps
 
 
 class SupportState(TypedDict, total=False):
     # The conversation. add_messages appends new messages instead of replacing.
     messages: Annotated[list, add_messages]
+
+    # Managed by LangGraph, not by us: counts down the steps left in a run so an
+    # agent stops cleanly instead of looping forever. The supervisor requires it.
+    remaining_steps: RemainingSteps
 
     # Set ONLY by the verify node, from a database lookup. Never parsed from
     # user text, never passed by the LLM. Invoice tools read it from here.

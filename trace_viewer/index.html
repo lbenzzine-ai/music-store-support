@@ -25,7 +25,7 @@
   th { text-align:left; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); padding:3px 6px; }
   td { padding:3px 6px; border-bottom:1px solid #2b2f36; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
   .log { margin-top:12px; font:11.5px/1.5 ui-monospace, Menlo, monospace; color:var(--muted); border-top:1px solid var(--line); padding-top:6px; white-space:pre; overflow:hidden; }
-  .log .ok { color:var(--ok); } .log .err { color:var(--err); } .log .db { color:var(--db); }
+  .log .ok { color:var(--ok); } .log .err { color:var(--err); } .log .db { color:var(--db); } .log .hand { color:#c9a0dc; }
   .hint { color:var(--muted); font-size:12px; margin-top:10px; }
 </style>
 <div class="wrap">
@@ -69,7 +69,7 @@
   const log = (txt, cls) => {
     const l = q('#log'), e = document.createElement('div');
     e.textContent = txt; if (cls) e.className = cls; l.appendChild(e);
-    while (l.children.length > 10) l.removeChild(l.firstChild);
+    while (l.children.length > 16) l.removeChild(l.firstChild);
   };
   const fmt = (n) => n.toLocaleString();
   const money = (n) => '$' + n.toFixed(4);
@@ -114,12 +114,20 @@
         a.calls++; a.tin += ev.tokens_in; a.tout += ev.tokens_out; a.cost += ev.cost; a.ms += ev.latency_ms;
         render();
       }
-      const decision = ev.decision === 'tool' ? 'wants tool: ' + ev.tool_calls.join(', ') : 'final answer';
+      const handoff = (ev.tool_calls || []).find(t => t.startsWith('transfer_'));
+      const decision = handoff
+        ? 'hands off: ' + handoff.replace('transfer_back_to_', '→ ').replace('transfer_to_', '→ ')
+        : ev.decision === 'tool' ? 'wants tool: ' + ev.tool_calls.join(', ') : 'final answer';
       const label = ok ? ev.status + '  ' + decision : ev.status + '  error';
       setTimeout(() => { travel(1, label, 'down', true); setTimeout(() => on('#n-app'), 900); }, 200);
       log(time(ev.ts) + '  ← ' + (ok
         ? ev.status + '  ' + decision + '  tokens ' + ev.tokens_in + '/' + ev.tokens_out + '  ' + ev.latency_ms + 'ms  ' + money(ev.cost)
         : ev.status + '  ' + (ev.error || 'error')), ok ? 'ok' : 'err');
+    }
+    if (ev.event === 'handoff') {
+      q('#app-agent').textContent = ev.from + ' → ' + ev.to;
+      on('#n-app');
+      log(time(ev.ts) + '  ⇄ handoff ' + ev.from + ' → ' + ev.to, 'hand');
     }
     if (ev.event === 'tool_start') {
       q('#db-tool').textContent = ev.tool + '(' + ev.args.replace(/^\{|\}$/g, '') + ')';

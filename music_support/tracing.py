@@ -115,14 +115,22 @@ class CallTracker(BaseCallbackHandler):
         self._write({"event": "response", "status": 500, "agent": agent, "model": model, "error": str(error)[:120]})
 
     # ---- tool calls ----------------------------------------------------
-    def on_tool_start(self, serialized, input_str, *, run_id: UUID, inputs=None, **kwargs: Any) -> None:
+    def on_tool_start(self, serialized, input_str, *, run_id: UUID, inputs=None, metadata=None, **kwargs: Any) -> None:
         name = (serialized or {}).get("name") or kwargs.get("name") or "tool"
+        if name.startswith("transfer_"):
+            # A handoff between agents, not a database tool.
+            target = name.removeprefix("transfer_back_to_").removeprefix("transfer_to_")
+            source = _agent_from_metadata(metadata or {}, self.default_agent)
+            self._write({"event": "handoff", "from": source, "to": target})
+            return
         args = {k: v for k, v in (inputs or {}).items() if k != "state"}
         self._starts[run_id] = (time.perf_counter(), name, "")
         self._write({"event": "tool_start", "tool": name, "args": json.dumps(args, default=str)[:80]})
 
     def on_tool_end(self, output, *, run_id: UUID, **kwargs: Any) -> None:
-        started, name, _ = self._starts.pop(run_id, (time.perf_counter(), "tool", ""))
+        if run_id not in self._starts:
+            return  # a handoff, already recorded
+        started, name, _ = self._starts.pop(run_id)
         content = getattr(output, "content", output)
         count = None
         try:
