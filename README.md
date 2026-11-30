@@ -113,8 +113,62 @@ docs/                    architecture, schema, smoke test, routing check
 - [Supervisor routing check](docs/routing-check.md)
 - [Model-call viewer](trace_viewer/README.md)
 
+## Planned extras beyond the spec, and why
+
+While testing, a customer asked **"What is the most listened to album?"** The bot answered
+honestly that it couldn't help, because Chinook has no listening data, so no tool can answer
+it and the bot must not invent one. That question exposed two real gaps, and each extra below
+closes one of them with a different technique.
+
+### 1. Best-selling albums tool (structured data, SQL)
+
+**Why:** "Most listened to" can't be answered, but the closest *real* question can: which
+albums sell the most. Chinook records every purchase in `InvoiceLine`, so a new parameterized
+SQL tool can count them.
+
+**What it shows:** telling apart what the data *can* and *can't* answer. The bot will say it
+has no listening data, then offer "best-selling by purchases" from real figures, instead of
+either refusing outright or guessing.
+
+### 2. RAG music-knowledge agent over Wikipedia artist pages (unstructured data, retrieval)
+
+**Why:** the database is structured: it knows *which* albums exist and who bought them, but
+nothing *about* the music. Questions like "Tell me about Miles Davis", "Where are Iron Maiden
+from?" or "What is Queen known for?" need text, not tables. That's what Retrieval-Augmented
+Generation (RAG) is for.
+
+**How:** a script fetches the Wikipedia pages of the ~50 artists the store stocks most. The
+text is split into chunks, embedded (OpenAI `text-embedding-3-small`) and searched by cosine
+similarity. A third specialist, the music-knowledge agent, answers only from the retrieved
+chunks.
+
+**What it shows:**
+
+- The full RAG pipeline: chunking, embeddings, similarity search, grounded generation.
+- **Confidence handling:** if no chunk is similar enough, the agent says it doesn't know
+  instead of guessing, which carries the anti-hallucination design over to RAG.
+- **Citations:** every answer links to its Wikipedia source. Wikipedia text is CC BY-SA,
+  so attribution is required anyway.
+- **Keeping sources apart:** Wikipedia calls *Paranoid* a Black Sabbath song, but this store's
+  catalog lists it under Ozzy Osbourne. The bot must say which source says what, never blend them.
+
+**Why Wikipedia and not other sources:** we also considered the Bitext customer-support dataset
+(it's intent-training data with placeholder answers and physical-shipping topics, a poor fit for a
+download store) and writing our own store policies (fine, but synthetic). Wikipedia is real,
+openly licensed, and about the same artists already in the database.
+
+### Structured vs unstructured: when to use which
+
+| Question | Technique | Why |
+|---|---|---|
+| "What AC/DC albums do you have?" | SQL tool | Exact facts that live in tables |
+| "What sells best?" | SQL tool | A count over purchase records |
+| "Tell me about Miles Davis" | RAG | Free text that no table holds |
+| "What's the most listened to album?" | Neither: say so | The data doesn't exist |
+
 ## Still to come
 
 - Preference memory per customer (set-union merge, never overwritten)
+- Best-selling albums tool and RAG music-knowledge agent (above)
 - Gradio chat UI with per-session threads and the tracker panel
 - Demo video
