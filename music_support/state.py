@@ -42,6 +42,10 @@ class SupportState(TypedDict, total=False):
     # True once verification succeeded, so later turns skip the verify step.
     is_verified: bool
 
+    # The verified customer's name, for display only (CLI and UI). Set by the
+    # verify node together with customer_id. Never used to look anything up.
+    customer_name: str
+
     # Loaded from the per-customer store at the start of a turn and saved after
     # the reply. Merged with set-union: new preferences are added, none removed.
     preferences: set[str]

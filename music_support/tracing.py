@@ -38,16 +38,20 @@ def estimate_cost(model: str, tokens_in: int, tokens_out: int) -> float:
     return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
 
 
+GENERIC_STEPS = {"agent", "tools", ""}
+
+
 def _agent_from_metadata(metadata: dict, default: str) -> str:
     """Name the agent from LangGraph's node path.
 
-    Inside the supervisor graph the path looks like 'catalog_agent:<id>|agent:<id>',
-    so the first part names the agent. A standalone agent's path is just
-    'agent:<id>', in which case we fall back to the default name.
+    The full path looks like 'assistant:<id>|invoice_agent:<id>|agent:<id>'.
+    The innermost step with a real name (here invoice_agent) is the agent.
+    A standalone agent's path is just 'agent:<id>', so we use the default name.
     """
-    namespace = metadata.get("checkpoint_ns") or ""
-    first = namespace.split("|")[0].split(":")[0]
-    return first if first and first != "agent" else default
+    namespace = metadata.get("langgraph_checkpoint_ns") or metadata.get("checkpoint_ns") or ""
+    names = [part.split(":")[0] for part in namespace.split("|")]
+    named = [n for n in names if n not in GENERIC_STEPS]
+    return named[-1] if named else default
 
 
 class CallTracker(BaseCallbackHandler):
@@ -62,6 +66,8 @@ class CallTracker(BaseCallbackHandler):
         self._starts: dict[UUID, tuple[float, str, str]] = {}
         self.session = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost": 0.0, "seconds": 0.0}
         self._turn = dict(self.session)
+        self.turn_tools: list[str] = []
+        self.turn_agents: list[str] = []
         self._write({"event": "start", "script": Path(sys.argv[0]).name})
 
     # ---- helpers -------------------------------------------------------
@@ -73,6 +79,8 @@ class CallTracker(BaseCallbackHandler):
     def new_turn(self) -> None:
         """Call before each user message so turn_summary() covers just that turn."""
         self._turn = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost": 0.0, "seconds": 0.0}
+        self.turn_tools = []
+        self.turn_agents = []
 
     def turn_summary(self) -> str:
         t = self._turn
@@ -122,9 +130,12 @@ class CallTracker(BaseCallbackHandler):
             target = name.removeprefix("transfer_back_to_").removeprefix("transfer_to_")
             source = _agent_from_metadata(metadata or {}, self.default_agent)
             self._write({"event": "handoff", "from": source, "to": target})
+            if target.endswith("_agent") and target not in self.turn_agents:
+                self.turn_agents.append(target)
             return
         args = {k: v for k, v in (inputs or {}).items() if k != "state"}
         self._starts[run_id] = (time.perf_counter(), name, "")
+        self.turn_tools.append(f"{name}({json.dumps(args, default=str)[:60]})")
         self._write({"event": "tool_start", "tool": name, "args": json.dumps(args, default=str)[:80]})
 
     def on_tool_end(self, output, *, run_id: UUID, **kwargs: Any) -> None:
