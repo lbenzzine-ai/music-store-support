@@ -46,6 +46,16 @@ class SupportState(TypedDict, total=False):
     # verify node together with customer_id. Never used to look anything up.
     customer_name: str
 
-    # Loaded from the per-customer store at the start of a turn and saved after
-    # the reply. Merged with set-union: new preferences are added, none removed.
-    preferences: set[str]
+    # True only on the turn verification succeeds, so the greet step can open the
+    # reply with "Thanks <name>, you're verified." It is switched off right after.
+    just_verified: bool
+
+    # The customer's known preferences, loaded from the per-customer store
+    # (data/preferences.db) at the start of every turn. The catalog agent builds
+    # them into its system prompt.
+    # Merged with set-union: new preferences are added, none removed. A sorted
+    # list rather than a set so the checkpointer can save it.
+    preferences: list[str]
+
+    # Preferences saved during this turn, for display only (CLI and UI).
+    new_preferences: list[str]

@@ -4,11 +4,14 @@ Scripted models stand in for the LLM, so these run without an API key.
 """
 
 import json
+import tempfile
+from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.types import Command
 
 from music_support.graph import build_graph
+from music_support.memory import PreferenceStore
 from music_support.tracing import CallTracker
 from music_support.verification import ASK_FOR_IDENTITY, TRY_AGAIN
 from tests.test_agents import ScriptedModel, tool_call
@@ -34,6 +37,8 @@ def invoice_graph():
             ]
         ),
         catalog_llm=ScriptedModel(responses=[AIMessage(content="unused")]),
+        preference_store=PreferenceStore(Path(tempfile.mkdtemp()) / "prefs.db"),
+        extract_preferences=lambda text: [],
     )
 
 
@@ -75,7 +80,7 @@ def test_verified_by_email_then_original_question_answered(tmp_path):
     assert result["customer_id"] == 1
     assert result["customer_name"] == "Luís Gonçalves"
     assert any(isinstance(m, SystemMessage) and "Verified customer" in m.content for m in result["messages"])
-    assert result["messages"][-1].content == "Your last invoice was #382 for $8.91."
+    assert result["messages"][-1].content == "Thanks Luís, you're verified. Your last invoice was #382 for $8.91."
 
     events = [json.loads(line) for line in (tmp_path / "t.jsonl").read_text().splitlines()]
     assert {"event": "tool_end", "tool": "get_invoices", "rows": 7}.items() <= next(
@@ -98,7 +103,7 @@ def test_second_question_skips_verification():
     graph.invoke(Command(resume="1"), cfg)
     result = graph.invoke({"messages": [HumanMessage("Who is my support rep?")]}, cfg)
     assert question_asked(result) is None
-    assert result["messages"][-1].content == "Your rep is Jane Peacock."
+    assert result["messages"][-1].content == "Your rep is Jane Peacock."  # no greeting on later turns
 
 
 def test_each_thread_verifies_separately():
@@ -107,3 +112,13 @@ def test_each_thread_verifies_separately():
     graph.invoke(Command(resume="1"), config("f1"))
     other = graph.invoke({"messages": [HumanMessage("My last invoice?")]}, config("f2"))
     assert question_asked(other) == ASK_FOR_IDENTITY
+
+
+def test_greeting_appears_once_and_replaces_the_reply():
+    graph, cfg = invoice_graph(), config("g")
+    graph.invoke({"messages": [HumanMessage("My last invoice?")]}, cfg)
+    result = graph.invoke(Command(resume="1"), cfg)
+    replies = [m for m in result["messages"] if isinstance(m, AIMessage) and "#382 for $8.91" in str(m.content)]
+    assert len(replies) == 1
+    assert replies[0].content.startswith("Thanks Luís, you're verified.")
+    assert result["just_verified"] is False

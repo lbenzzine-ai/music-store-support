@@ -22,6 +22,8 @@ You help a verified customer with their invoices, purchases and support rep.
   verify their identity first.
 - For invoice totals, quote "invoice_total" or "total" exactly. Never add up
   prices yourself.
+- Whenever you mention an invoice, include its invoice number, date and total,
+  e.g. "Invoice #382 on 2025-08-07 for $8.91". Always write amounts with a $ sign.
 """
 
 

@@ -6,7 +6,8 @@ Usage:
     python cli.py invoice --customer 1  the invoice agent on its own (verification skipped)
 
 In chat mode the app asks you to verify (customer ID, email or phone) before it
-answers. After each answer the CLI prints which agents and tools were used and a
+answers, and remembers music preferences you state ("I love jazz") in
+data/preferences.db, so a new chat still knows them. After each answer the CLI prints which agents and tools were used and a
 model-call summary. Every call is also written to trace_viewer/trace.jsonl for
 the live viewer (see trace_viewer/README.md).
 """
@@ -51,7 +52,11 @@ def chat_full_app(graph, tracker: CallTracker) -> None:
             result = graph.invoke(Command(resume=reply), config)
             if result.get("is_verified") and not result.get("__interrupt__"):
                 print(f"     ✓ verified as {result['customer_name']}")
+                if result.get("preferences"):
+                    print(f"     🧠 known preferences: {', '.join(result['preferences'])}")
         report(result["messages"][-1].content, tracker, show_agents=True)
+        if result.get("new_preferences"):
+            print(f"     🧠 remembered: {', '.join(result['new_preferences'])}")
 
 
 def chat_single_agent(agent, extra_state: dict, tracker: CallTracker) -> None:

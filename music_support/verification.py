@@ -14,7 +14,7 @@ email or phone number is not sent to the model.
 
 import re
 
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.types import interrupt
 
 from music_support.db import run_query
@@ -131,5 +131,22 @@ def verify_node(state: dict) -> dict:
         "customer_id": customer["customer_id"],
         "is_verified": True,
         "customer_name": name,
+        "just_verified": True,
         "messages": [SystemMessage(note)],
     }
+
+
+def greet_node(state: dict) -> dict:
+    """Graph step after the assistant: on the turn verification succeeds, open the
+    reply with a short confirmation. Plain code, so it is always there and never reworded.
+
+    The reply is replaced in place (same message id), so the conversation still has
+    one answer, now starting with the greeting.
+    """
+    if not state.get("just_verified"):
+        return {}
+    last = state["messages"][-1]
+    first_name = (state.get("customer_name") or "").split(" ")[0] or "there"
+    greeting = f"Thanks {first_name}, you're verified. "
+    greeted = AIMessage(content=greeting + str(last.content), id=last.id, name=getattr(last, "name", None))
+    return {"messages": [greeted], "just_verified": False}
