@@ -1,16 +1,32 @@
 """Identity verification.
 
-This file holds the deterministic part: turning what a customer typed (an ID,
-an email or a phone number) into a verified customer record from the database.
-No LLM is involved, so the result is predictable and fully testable.
+Two parts, neither of which uses an LLM, so both are predictable and testable:
 
-TODO (week 2, Sat): the graph node that interrupts to ask for these details,
-calls find_customer(), and on success stores customer_id in state.
+1. find_customer(): turns what a customer typed (an ID, an email or a phone
+   number) into one customer record from the database, or None.
+2. verify_node(): the graph step that runs before the supervisor. If the chat
+   is not verified yet, it pauses the graph with interrupt() to ask for those
+   details, checks them with find_customer(), and asks again until one matches.
+
+What the customer types to verify is never added to the conversation, so their
+email or phone number is not sent to the model.
 """
 
 import re
 
+from langchain_core.messages import AIMessage, SystemMessage
+from langgraph.types import interrupt
+
 from music_support.db import run_query
+
+ASK_FOR_IDENTITY = (
+    "Before I can help, I need to verify who you are. "
+    "Please enter your customer ID, the email on your account, or your phone number."
+)
+TRY_AGAIN = (
+    "Sorry, I couldn't find a matching account. "
+    "Please check and enter your customer ID, email or phone number again."
+)
 
 MAX_ID_DIGITS = 6        # customer IDs are short; longer digit strings are phone numbers
 MIN_PHONE_DIGITS = 7     # fewer digits than this is too little to match a phone safely
@@ -84,3 +100,53 @@ def find_customer(identifier: str) -> dict | None:
     if text.isdigit() and len(text) <= MAX_ID_DIGITS:
         return _by_id(int(text))
     return _by_phone(text)
+
+
+def verify_node(state: dict) -> dict:
+    """Graph step: make sure the chat is verified before the supervisor runs.
+
+    Already verified: does nothing. Otherwise it interrupts with a question,
+    and the app resumes the graph with the customer's reply. Each failed reply
+    asks again. On a match it returns the verified customer for the state, plus
+    a system message so the agents know who they're talking to.
+    """
+    if state.get("is_verified") and state.get("customer_id") is not None:
+        return {}
+
+    question = ASK_FOR_IDENTITY
+    while True:
+        reply = interrupt({"type": "verify", "message": question})
+        customer = find_customer(str(reply))
+        if customer:
+            break
+        question = TRY_AGAIN
+
+    name = f"{customer['first_name']} {customer['last_name']}"
+    note = (
+        f"Verified customer: {name} (customer ID {customer['customer_id']}). "
+        "The account tools already know this customer. Never ask for or use an ID, "
+        "email or phone number from the conversation."
+    )
+    return {
+        "customer_id": customer["customer_id"],
+        "is_verified": True,
+        "customer_name": name,
+        "just_verified": True,
+        "messages": [SystemMessage(note)],
+    }
+
+
+def greet_node(state: dict) -> dict:
+    """Graph step after the assistant: on the turn verification succeeds, open the
+    reply with a short confirmation. Plain code, so it is always there and never reworded.
+
+    The reply is replaced in place (same message id), so the conversation still has
+    one answer, now starting with the greeting.
+    """
+    if not state.get("just_verified"):
+        return {}
+    last = state["messages"][-1]
+    first_name = (state.get("customer_name") or "").split(" ")[0] or "there"
+    greeting = f"Thanks {first_name}, you're verified. "
+    greeted = AIMessage(content=greeting + str(last.content), id=last.id, name=getattr(last, "name", None))
+    return {"messages": [greeted], "just_verified": False}

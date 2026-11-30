@@ -1,6 +1,14 @@
-"""Music Catalog agent: a ReAct agent over the 5 catalog tools."""
+"""Music Catalog agent: a ReAct agent over the 5 catalog tools.
 
+Its system prompt is built fresh on every turn: the fixed instructions plus the
+customer's known music preferences from state (or a line saying there are none).
+Putting preferences in the main system prompt, rather than as a note somewhere
+in the conversation, makes the model follow them reliably.
+"""
+
+from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
+from langgraph.prebuilt.chat_agent_executor import AgentState
 
 from music_support.agents.prompts import GROUNDING_RULES
 from music_support.config import get_llm
@@ -16,11 +24,38 @@ You help customers find albums, tracks and songs by artist, genre or title.
 """
 
 
+def preferences_section(preferences: list[str]) -> str:
+    """The part of the prompt that tells the agent what this customer likes."""
+    if preferences:
+        return (
+            f"\nThis customer's known music preferences: {', '.join(preferences)}.\n"
+            "- For open-ended requests (\"recommend something\", \"what should I listen to?\"),\n"
+            "  search for these genres or artists first and say which preference you used.\n"
+            "- Never mention any other preference as theirs.\n"
+        )
+    return (
+        "\nThis customer has told us no music preferences.\n"
+        "- Never say \"based on your preferences\" or guess what they like.\n"
+        "- For an open-ended request, offer a short varied selection and ask which\n"
+        "  genres or artists they enjoy.\n"
+    )
+
+
+class CatalogAgentState(AgentState):
+    preferences: list[str]
+
+
+def catalog_prompt(state: dict) -> list:
+    system = SystemMessage(CATALOG_PROMPT + preferences_section(state.get("preferences") or []))
+    return [system] + state["messages"]
+
+
 def build_catalog_agent(llm=None):
     """Build the catalog agent. Pass `llm` to use a different model (e.g. in tests)."""
     return create_react_agent(
         model=llm or get_llm(),
         tools=CATALOG_TOOLS,
-        prompt=CATALOG_PROMPT,
+        prompt=catalog_prompt,
+        state_schema=CatalogAgentState,
         name="catalog_agent",
     )
