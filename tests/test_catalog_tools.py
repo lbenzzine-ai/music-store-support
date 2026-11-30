@@ -3,6 +3,7 @@
 from music_support.tools.catalog import (
     CATALOG_TOOLS,
     get_albums_by_artist,
+    get_best_selling_albums,
     get_songs_by_genre,
     get_track_details,
     get_tracks_by_artist,
@@ -10,8 +11,8 @@ from music_support.tools.catalog import (
 )
 
 
-def test_five_catalog_tools():
-    assert len(CATALOG_TOOLS) == 5
+def test_six_catalog_tools():
+    assert len(CATALOG_TOOLS) == 6
 
 
 def test_albums_by_artist_exact_answer():
@@ -76,3 +77,22 @@ def test_sql_injection_attempt_returns_nothing():
 
 def test_blank_input_returns_zero():
     assert get_albums_by_artist.invoke({"artist": "   "})["count"] == 0
+
+
+def test_best_selling_albums_from_purchase_data():
+    out = get_best_selling_albums.invoke({"limit": 3})
+    top = out["results"][0]
+    assert (top["album"], top["artist"], top["tracks_sold"]) == ("Minha Historia", "Chico Buarque", 27)
+    sold = [r["tracks_sold"] for r in out["results"]]
+    assert sold == sorted(sold, reverse=True)
+    assert "no listening data" in out["measured_by"]
+
+
+def test_best_selling_albums_in_one_genre():
+    out = get_best_selling_albums.invoke({"limit": 3, "genre": "jazz"})
+    assert out["results"][0]["album"] == "Up An' Atom"
+    assert out["results"][0]["artist"] == "Gene Krupa"
+
+
+def test_best_selling_unknown_genre_returns_zero():
+    assert get_best_selling_albums.invoke({"genre": "Polka"})["count"] == 0

@@ -1,4 +1,4 @@
-"""Routing check: 16 questions through the real supervisor, scored automatically.
+"""Routing check: 18 questions through the real supervisor, scored automatically.
 
 Run:  python scripts/routing_check.py
 Cost: roughly 60-80 model calls on gpt-4o-mini, well under 5 cents.
@@ -40,7 +40,9 @@ CHECKS = [
     ("Off-topic", "What's the weather in Paris?", set()),
     ("Off-topic", "Can you help me write some Python code?", set()),
     ("Greeting", "Hi! What can you do?", set()),
-    ("No data", "What is the most listened to album?", set()),
+    ("Popularity", "What is the most listened to album?", {CATALOG}),
+    ("Popularity", "What are your best-selling jazz albums?", {CATALOG}),
+    ("No data", "Are there any reviews of Iron Maiden's albums?", set()),
 ]
 
 

@@ -25,6 +25,9 @@ Routing rules:
 - Music questions -> transfer_to_catalog_agent. This includes albums, artists,
   tracks, songs, genres, who sings or wrote a song, track length, price or
   other track details, and recommendations by genre or artist.
+- Popularity questions ("most popular", "best-selling", "top albums", "most
+  listened to", "most played") -> transfer_to_catalog_agent. It has no
+  listening data, but it can answer with best-sellers from purchase records.
 - Account questions (invoices, purchases, what the customer bought or spent,
   their support rep) -> transfer_to_invoice_agent.
 - Anything about the customer's OWN purchases goes to the invoice agent, even
@@ -38,15 +41,10 @@ Routing rules:
   parts to yourself. If any part has not been answered by a specialist yet
   (e.g. the support rep, an invoice, a purchase), transfer to that specialist
   now. Only reply when every part is answered.
-- Before every final reply, re-read the customer's LATEST message and list its
-  parts to yourself. If any part has not been answered by a specialist yet
-  (e.g. the support rep, an invoice, a purchase), transfer to that specialist
-  now. Only reply when every part is answered.
 - Greetings or "what can you do?" -> answer yourself in one or two sentences:
   you can help find music and answer questions about their purchases.
 - Only these music questions need no transfer, because the store has no data
-  for them: popularity or "most listened to / most popular", charts and
-  rankings, play counts, ratings, reviews, lyrics, concerts. Answer yourself:
+  for them: ratings, reviews, lyrics, concerts and tour dates. Answer yourself:
   say you don't have that information, then offer what you can do. Never name
   an album, artist or song for these.
 - If you are unsure whether a music question can be answered, transfer it to

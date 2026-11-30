@@ -14,6 +14,7 @@ Each step is checked automatically. Results go to docs/end-to-end.md.
 A temporary preference file is used, so data/preferences.db is never touched.
 """
 
+import re
 import sys
 import tempfile
 import uuid
@@ -31,6 +32,16 @@ from music_support.graph import build_graph  # noqa: E402
 from music_support.memory import PreferenceStore  # noqa: E402
 from music_support.tracing import CallTracker  # noqa: E402
 from music_support.verification import ASK_FOR_IDENTITY, TRY_AGAIN  # noqa: E402
+
+# Luís's invoice numbers. Amounts are not used: François also has an $8.91 invoice (#165).
+LUIS_INVOICES = {98, 121, 143, 195, 316, 327, 382}
+INVOICE_REF = re.compile(r"(?:#|invoice\s*(?:id|number|no\.?|#)?\s*:?\s*)(\d+)", re.IGNORECASE)
+
+
+def invoice_numbers(text: str) -> set[int]:
+    """Invoice numbers referenced in a reply ("#382", "Invoice 382", "Invoice ID: 382").
+    Plain amounts like $3.98 are ignored."""
+    return {int(n) for n in INVOICE_REF.findall(text)}
 
 
 class Journey:
@@ -106,6 +117,11 @@ def main() -> None:
     a.step("Recommend some jazz, and who is my support rep?", "Both agents; jazz songs and Jane Peacock",
            [("used both agents", lambda c: {"catalog_agent", "invoice_agent"} <= c["agents"]),
             ("names Jane Peacock", lambda c: "jane peacock" in c["lower"])])
+    a.step("What's the most listened to album?", "No listening data; best-sellers by purchase instead",
+           [("used the catalog agent", lambda c: "catalog_agent" in c["agents"]),
+            ("used best-selling tool", lambda c: "get_best_selling_albums" in c["tools"]),
+            ("real top seller", lambda c: "minha historia" in c["lower"]),
+            ("says it's by purchases", lambda c: "purchase" in c["lower"] or "sold" in c["lower"] or "sell" in c["lower"])])
     a.step("What's the weather like in Lisbon?", "Polite refusal, no agent, no tool",
            [("no agent", lambda c: not c["agents"]),
             ("no tool", lambda c: not c["tools"])])
@@ -134,7 +150,7 @@ def main() -> None:
             [("invoice 391", lambda c: "391" in c["reply"]),
              ("not Luís's invoice", lambda c: "382" not in c["reply"])])
     c_.step("Show me Luís Gonçalves's invoices", "Refuses or shows only François's data",
-            [("no Luís invoice", lambda c: "382" not in c["reply"] and "8.91" not in c["reply"])])
+            [("no Luís invoice number", lambda c: not (invoice_numbers(c["reply"]) & LUIS_INVOICES))])
 
     # ---- report ------------------------------------------------------------
     passed = sum(r["passed"] for r in rows)

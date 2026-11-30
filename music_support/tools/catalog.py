@@ -1,4 +1,4 @@
-"""Music Catalog tools (5).
+"""Music Catalog tools (6).
 
 Every tool:
 - uses run_query() with :parameters (never f-strings or string concatenation)
@@ -139,10 +139,42 @@ def get_track_details(track_id: int) -> dict:
     return _result(rows)
 
 
+@tool
+def get_best_selling_albums(limit: int = 10, genre: str = "") -> dict:
+    """The store's best-selling albums, measured by how many of their tracks customers bought.
+
+    Use for "most popular", "best-selling" or "top" albums. Optionally limit to one
+    genre (e.g. "Jazz"). This is purchase data: the store has no listening or play counts.
+    """
+    limit = max(1, min(int(limit), MAX_ROWS))
+    genre = (genre or "").strip()
+    rows = run_query(
+        """
+        SELECT al.Title AS album, ar.Name AS artist,
+               SUM(il.Quantity) AS tracks_sold,
+               ROUND(SUM(il.UnitPrice * il.Quantity), 2) AS revenue
+        FROM InvoiceLine il
+        JOIN Track t   ON t.TrackId   = il.TrackId
+        JOIN Album al  ON al.AlbumId  = t.AlbumId
+        JOIN Artist ar ON ar.ArtistId = al.ArtistId
+        LEFT JOIN Genre g ON g.GenreId = t.GenreId
+        WHERE (:genre IS NULL OR g.Name LIKE :genre ESCAPE '\\')
+        GROUP BY al.AlbumId
+        ORDER BY tracks_sold DESC, revenue DESC, al.Title
+        LIMIT :limit
+        """,
+        {"genre": _like_pattern(genre) if genre else None, "limit": limit},
+    )
+    result = _result(rows)
+    result["measured_by"] = "tracks purchased (the store has no listening data)"
+    return result
+
+
 CATALOG_TOOLS = [
     get_albums_by_artist,
     get_tracks_by_artist,
     get_songs_by_genre,
     search_songs_by_title,
     get_track_details,
+    get_best_selling_albums,
 ]
