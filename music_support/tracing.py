@@ -94,6 +94,8 @@ class CallTracker(BaseCallbackHandler):
         params = invocation_params or {}
         model = params.get("model") or params.get("model_name") or "unknown"
         agent = _agent_from_metadata(metadata or {}, self.default_agent)
+        if agent.endswith("_agent") and agent not in self.turn_agents:
+            self.turn_agents.append(agent)  # also catches agents reached without a handoff
         self._starts[run_id] = (time.perf_counter(), agent, model)
         self._write({"event": "request", "agent": agent, "model": model, "messages": len(messages[0]) if messages else 0})
 

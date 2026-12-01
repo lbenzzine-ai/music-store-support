@@ -107,3 +107,81 @@ def test_tracker_names_each_agent(tmp_path):
     assert agents_seen == {"supervisor", "invoice_agent"}
     handoffs = [(e["from"], e["to"]) for e in events if e["event"] == "handoff"]
     assert handoffs[0] == ("supervisor", "invoice_agent")
+
+
+# ---- deterministic pre-router -------------------------------------------------
+
+from music_support.agents.supervisor import is_popularity_only, pick_route  # noqa: E402
+
+
+def test_popularity_only_questions_are_detected():
+    for q in ["What is the most listened to album?", "What are your best-selling jazz albums?",
+              "Top 5 albums?", "Which albums are most popular?", "What's the most played song here?"]:
+        assert is_popularity_only(q), q
+
+
+def test_mixed_or_other_questions_are_left_to_the_supervisor():
+    for q in ["What's the most expensive track I've bought?", "Most popular album, and who is my rep?",
+              "Tell me about the most popular band", "Recommend some jazz", "What albums do you have by Queen?"]:
+        assert not is_popularity_only(q), q
+
+
+def test_popularity_question_skips_the_supervisor_model(tmp_path):
+    # The supervisor model has no scripted replies: if it were called, the test would fail.
+    _, agents, tools, events = run(
+        tmp_path,
+        "What is the most listened to album?",
+        supervisor=[],
+        catalog=[tool_call("get_best_selling_albums", {"limit": 3}), answer("Minha Historia leads by purchases.")],
+    )
+    assert agents == {"catalog_agent"}
+    assert tools == {"get_best_selling_albums": 3}
+    assert {e["agent"] for e in events if e["event"] == "request"} == {"catalog_agent"}
+
+
+def test_routes_for_clear_cut_and_mixed_questions():
+    cases = {
+        "What is the most listened to album?": "catalog_agent",
+        "Top 5 albums?": "catalog_agent",
+        "Tell me about Miles Davis": "knowledge_agent",
+        "Who were the members of Led Zeppelin?": "knowledge_agent",
+        "Where are Iron Maiden from?": "knowledge_agent",
+        "What is Queen known for?": "knowledge_agent",
+        "Tell me about the band Arctic Monkeys": "knowledge_agent",
+        "Who recorded the song Paranoid according to Wikipedia?": "knowledge_agent",
+        # left to the LLM supervisor
+        "Tell me about AC/DC, and which of their albums do you sell?": "supervisor_team",
+        "What albums do you have by Miles Davis?": "supervisor_team",
+        "Who sings Paranoid?": "supervisor_team",
+        "Who is my support rep?": "supervisor_team",
+        "Tell me about my last invoice": "supervisor_team",
+        "Recommend some jazz, and who is my support rep?": "supervisor_team",
+        "What's the weather in Paris?": "supervisor_team",
+        "Hi! What can you do?": "supervisor_team",
+    }
+    for question, route in cases.items():
+        assert pick_route(question) == route, question
+
+
+def test_background_question_skips_the_supervisor_model(tmp_path):
+    from music_support.knowledge import set_index
+    from tests.test_knowledge import PAGES, fake_embed  # noqa: F401  (sample pages and embedder)
+    from music_support.knowledge import KnowledgeIndex, Chunk
+
+    chunks = [Chunk("Led Zeppelin", "Led Zeppelin", "https://en.wikipedia.org/wiki/Led_Zeppelin", "Introduction",
+                    "Led Zeppelin were an English rock band formed in London in 1968 by Jimmy Page, Robert Plant, John Paul Jones and John Bonham.")]
+    set_index(KnowledgeIndex.build(chunks, fake_embed, min_score=0.0))
+    try:
+        graph = build_supervisor(
+            llm=ScriptedModel(responses=[]),  # the supervisor must not be called
+            catalog_llm=ScriptedModel(responses=[]),
+            invoice_llm=ScriptedModel(responses=[]),
+            knowledge_llm=ScriptedModel(responses=[
+                tool_call("search_music_knowledge", {"question": "Led Zeppelin members"}),
+                answer("Jimmy Page, Robert Plant, John Paul Jones and John Bonham.\nSource: Wikipedia, Led Zeppelin (https://en.wikipedia.org/wiki/Led_Zeppelin)"),
+            ]),
+        )
+        result = graph.invoke({"messages": [HumanMessage("Who were the members of Led Zeppelin?")], "is_verified": True, "customer_id": 1})
+    finally:
+        set_index(None)
+    assert result["messages"][-1].content.endswith("(https://en.wikipedia.org/wiki/Led_Zeppelin)")

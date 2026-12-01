@@ -6,7 +6,7 @@
   stores customer_id in state. On later turns it does nothing.
 - load_preferences tells the agents what this customer likes, read from
   data/preferences.db. save_preferences stores any taste they just stated.
-- assistant is the supervisor graph from agents/supervisor.py, run as a subgraph.
+- assistant is the supervisor graph (catalog, invoice and knowledge agents), run as a subgraph.
   It shares the same SupportState, so customer_id reaches the invoice tools.
 - greet opens the reply with "Thanks <name>, you're verified." on the turn
   verification succeeds, and does nothing on every other turn.
@@ -34,6 +34,7 @@ def build_graph(
     llm=None,
     catalog_llm=None,
     invoice_llm=None,
+    knowledge_llm=None,
     checkpointer=None,
     preference_store: PreferenceStore | None = None,
     extract_preferences=None,
@@ -49,7 +50,10 @@ def build_graph(
     builder = StateGraph(SupportState)
     builder.add_node("verify", verify_node)
     builder.add_node("load_preferences", make_load_preferences(store))
-    builder.add_node("assistant", build_supervisor(llm=llm, catalog_llm=catalog_llm, invoice_llm=invoice_llm))
+    builder.add_node(
+        "assistant",
+        build_supervisor(llm=llm, catalog_llm=catalog_llm, invoice_llm=invoice_llm, knowledge_llm=knowledge_llm),
+    )
     builder.add_node("save_preferences", make_save_preferences(store, extract))
     builder.add_node("greet", greet_node)
     builder.add_edge(START, "verify")

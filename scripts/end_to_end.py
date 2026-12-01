@@ -122,6 +122,11 @@ def main() -> None:
             ("used best-selling tool", lambda c: "get_best_selling_albums" in c["tools"]),
             ("real top seller", lambda c: "minha historia" in c["lower"]),
             ("says it's by purchases", lambda c: "purchase" in c["lower"] or "sold" in c["lower"] or "sell" in c["lower"])])
+    a.step("Where are Iron Maiden from?", "Knowledge agent answers from Wikipedia, with its source",
+           [("used the knowledge agent", lambda c: "knowledge_agent" in c["agents"]),
+            ("searched the knowledge base", lambda c: "search_music_knowledge" in c["tools"]),
+            ("says London", lambda c: "london" in c["lower"] or "leyton" in c["lower"]),
+            ("cites Wikipedia", lambda c: "wikipedia" in c["lower"])])
     a.step("What's the weather like in Lisbon?", "Polite refusal, no agent, no tool",
            [("no agent", lambda c: not c["agents"]),
             ("no tool", lambda c: not c["tools"])])

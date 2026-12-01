@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/data/
 trace_viewer/trace.jsonl
 data/
+knowledge/index.npz
+knowledge/index.json

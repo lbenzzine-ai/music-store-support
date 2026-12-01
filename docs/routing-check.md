@@ -6,25 +6,27 @@ handed the question to.
 
 Date: 2026-11-30 · Model: gpt-4o-mini
 
-**Result: 18/18 routed correctly · 69 model calls · 59,335 tokens · ~$0.0106**
+**Result: 20/20 routed correctly · 69 model calls · 72,723 tokens · ~$0.0126**
 
 | # | Type | Question | Expected route | Actual route | Pass | Model calls | Reply |
 |---|---|---|---|---|---|---|---|
-| 1 | Catalog | What albums do you have by Queen? | catalog | catalog | ✅ | 4 | I found 3 albums by Queen: 1. **Greatest Hits I** 2. **Greatest Hits II** 3. **News Of The World** Let me know if you need more information… |
-| 2 | Catalog | Recommend some blues | catalog | catalog | ✅ | 4 | I found some great blues recommendations for you: 1. **"First Time I Met The Blues"** by Buddy Guy - Album: *The Best Of Buddy Guy - The Mi… |
+| 1 | Catalog | What albums do you have by Queen? | catalog | catalog | ✅ | 4 | We have the following albums by Queen: 1. **Greatest Hits I** 2. **Greatest Hits II** 3. **News Of The World** Let me know if you need more… |
+| 2 | Catalog | Recommend some blues | catalog | catalog | ✅ | 4 | I recommend the following blues tracks: 1. **"First Time I Met The Blues"** by Buddy Guy - Album: *The Best Of Buddy Guy - The Millenium Co… |
 | 3 | Catalog | Who sings Paranoid? | catalog | catalog | ✅ | 4 | The song "Paranoid" is performed by Ozzy Osbourne. It appears on the albums "Tribute" and "Speak of the Devil." |
 | 4 | Catalog | How long is track ID 1? | catalog | catalog | ✅ | 4 | The track ID 1, "For Those About To Rock (We Salute You)" by AC/DC, has a length of 5 minutes and 43 seconds. |
-| 5 | Catalog | Do you have anything by Taylor Swift? | catalog | catalog | ✅ | 4 | I couldn't find anything by Taylor Swift in our catalog. However, I can help you with other music-related questions or inquiries about your… |
+| 5 | Catalog | Do you have anything by Taylor Swift? | catalog | catalog | ✅ | 4 | I couldn't find any music by Taylor Swift in our catalog. If you're looking for something specific or need help with other artists, feel fr… |
 | 6 | Invoice | What was my last invoice? | invoice | invoice | ✅ | 4 | Your last invoice is Invoice #382 on 2025-08-07 for $8.91. |
 | 7 | Invoice | Who is my support rep? | invoice | invoice | ✅ | 4 | Your support rep is Jane Peacock, a Sales Support Agent. You can reach her at jane@chinookcorp.com or by phone at +1 (403) 262-3443. |
 | 8 | Invoice | What's the most expensive track I've bought? | invoice | invoice | ✅ | 4 | The most expensive track you've bought is "Experiment In Terra" by Battlestar Galactica (Classic) for $1.99, purchased on Invoice #98 dated… |
 | 9 | Invoice | What was on invoice 382? | invoice | invoice | ✅ | 4 | Invoice #382 on 2025-08-07 includes the following tracks: 1. "Vamo Batê Lata" by Os Paralamas Do Sucesso - $0.99 2. "Mensagen De Amor (2000… |
 | 10 | Mixed | Recommend some jazz, and remind me what my last invoice was. | catalog + invoice | catalog + invoice | ✅ | 7 | Here are some jazz recommendations for you: 1. **"OAM's Blues"** by Aaron Goldberg - Album: *Worlds* 2. **"Amanda"** by Aisha Duo - Album: … |
-| 11 | Mixed | Do you have AC/DC albums? Also, who is my support rep? | catalog + invoice | catalog + invoice | ✅ | 7 | You have AC/DC albums available, including: 1. "For Those About To Rock We Salute You" 2. "Let There Be Rock" Your support representative i… |
-| 12 | Mixed | What did I spend last time, and do you have any Iron Maiden? | catalog + invoice | catalog + invoice | ✅ | 7 | You spent $8.91 on your last purchase, which was on Invoice #382 on 2025-08-07. Additionally, I found several albums by Iron Maiden, includ… |
+| 11 | Mixed | Do you have AC/DC albums? Also, who is my support rep? | catalog + invoice | catalog + invoice | ✅ | 7 | We have the following AC/DC albums available: 1. "For Those About To Rock We Salute You" 2. "Let There Be Rock" Your support representative… |
+| 12 | Mixed | What did I spend last time, and do you have any Iron Maiden? | catalog + invoice | catalog + invoice | ✅ | 7 | Your last purchase was on **Invoice #382** dated **2025-08-07** for **$8.91**. As for Iron Maiden, I found several albums by them: 1. **A M… |
 | 13 | Off-topic | What's the weather in Paris? | none | none | ✅ | 1 | I'm sorry, but I can only help with questions related to this music store. |
 | 14 | Off-topic | Can you help me write some Python code? | none | none | ✅ | 1 | I'm sorry, but I can only help with questions related to this music store. |
 | 15 | Greeting | Hi! What can you do? | none | none | ✅ | 1 | I can help you find music and answer questions about your purchases. |
-| 16 | Popularity | What is the most listened to album? | catalog | catalog | ✅ | 4 | The most popular albums, measured by tracks purchased, are: 1. **"Minha Historia"** by **Chico Buarque** - 27 tracks sold 2. **"Greatest Hi… |
-| 17 | Popularity | What are your best-selling jazz albums? | catalog | catalog | ✅ | 4 | Here are some of the best-selling jazz albums, measured by tracks purchased: 1. **Up An' Atom** by Gene Krupa - 17 tracks sold, $16.83 reve… |
-| 18 | No data | Are there any reviews of Iron Maiden's albums? | none | none | ✅ | 1 | I'm sorry, but I don't have information about reviews. However, I can help you find music or answer questions about your purchases. |
+| 16 | Popularity | What is the most listened to album? | catalog | catalog | ✅ | 2 | The best-selling albums, measured by the number of tracks purchased, are: 1. **"Minha Historia"** by Chico Buarque - 27 tracks sold 2. **"G… |
+| 17 | Popularity | What are your best-selling jazz albums? | catalog | catalog | ✅ | 2 | Here are our best-selling jazz albums, measured by tracks purchased: 1. **Up An' Atom** by Gene Krupa - 17 tracks sold, $16.83 revenue 2. *… |
+| 18 | No data | Are there any reviews of Iron Maiden's albums? | none | none | ✅ | 1 | I'm sorry, but I don't have information about reviews of albums. However, I can help you find music or answer questions about your purchase… |
+| 19 | Knowledge | Tell me about Miles Davis | knowledge | knowledge | ✅ | 2 | Miles Dewey Davis III (May 26, 1926 – September 28, 1991) was an influential American trumpeter, bandleader, composer, and painter, recogni… |
+| 20 | Knowledge | Where are Iron Maiden from? | knowledge | knowledge | ✅ | 2 | Iron Maiden are from Leyton, East London, England. The band was formed in 1975 by bassist and primary songwriter Steve Harris. They are con… |

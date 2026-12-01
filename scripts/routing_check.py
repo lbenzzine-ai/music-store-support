@@ -1,4 +1,4 @@
-"""Routing check: 18 questions through the real supervisor, scored automatically.
+"""Routing check: 20 questions through the real supervisor, scored automatically.
 
 Run:  python scripts/routing_check.py
 Cost: roughly 60-80 model calls on gpt-4o-mini, well under 5 cents.
@@ -22,7 +22,7 @@ from music_support.agents.supervisor import build_supervisor  # noqa: E402
 from music_support.config import OPENAI_MODEL, require_api_key  # noqa: E402
 from music_support.tracing import CallTracker  # noqa: E402
 
-CATALOG, INVOICE = "catalog_agent", "invoice_agent"
+CATALOG, INVOICE, KNOWLEDGE = "catalog_agent", "invoice_agent", "knowledge_agent"
 
 CHECKS = [
     ("Catalog", "What albums do you have by Queen?", {CATALOG}),
@@ -43,11 +43,13 @@ CHECKS = [
     ("Popularity", "What is the most listened to album?", {CATALOG}),
     ("Popularity", "What are your best-selling jazz albums?", {CATALOG}),
     ("No data", "Are there any reviews of Iron Maiden's albums?", set()),
+    ("Knowledge", "Tell me about Miles Davis", {KNOWLEDGE}),
+    ("Knowledge", "Where are Iron Maiden from?", {KNOWLEDGE}),
 ]
 
 
 def agents_used(messages) -> set[str]:
-    return {m.name for m in messages if isinstance(m, AIMessage) and m.name in {CATALOG, INVOICE}}
+    return {m.name for m in messages if isinstance(m, AIMessage) and m.name in {CATALOG, INVOICE, KNOWLEDGE}}
 
 
 def label(agents: set[str]) -> str:
