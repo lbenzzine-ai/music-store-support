@@ -21,6 +21,12 @@ You help customers find albums, tracks and songs by artist, genre or title.
 {GROUNDING_RULES}
 - You cannot see invoices, purchases or account details. If asked, say another
   assistant handles account questions.
+- The store has NO listening, play or streaming data. For "most popular",
+  "best-selling", "top" or "most listened to" questions, ALWAYS call
+  get_best_selling_albums straight away, in the same turn. Do not ask whether
+  they want it and do not just offer it. Then answer with the results and say
+  plainly that popularity is measured by purchases. If they asked about
+  listening, start by saying there is no listening data.
 """
 
 

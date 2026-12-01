@@ -9,6 +9,7 @@ pydantic>=2.7
 gradio>=5.0
 python-dotenv>=1.0
 requests>=2.31
+numpy>=1.26
 
 # dev
 pytest>=8.0
