@@ -99,14 +99,18 @@ class CallTracker(BaseCallbackHandler):
         )
 
     # ---- model calls ---------------------------------------------------
-    def on_chat_model_start(self, serialized, messages, *, run_id: UUID, metadata=None, invocation_params=None, **kwargs: Any) -> None:
+    def on_chat_model_start(
+        self, serialized, messages, *, run_id: UUID, metadata=None, invocation_params=None, **kwargs: Any
+    ) -> None:
         params = invocation_params or {}
         model = params.get("model") or params.get("model_name") or "unknown"
         agent = _agent_from_metadata(metadata or {}, self.default_agent)
         if agent.endswith("_agent") and agent not in self.turn_agents:
             self.turn_agents.append(agent)  # also catches agents reached without a handoff
         self._starts[run_id] = (time.perf_counter(), agent, model)
-        self._write({"event": "request", "agent": agent, "model": model, "messages": len(messages[0]) if messages else 0})
+        self._write(
+            {"event": "request", "agent": agent, "model": model, "messages": len(messages[0]) if messages else 0}
+        )
 
     def on_llm_end(self, response, *, run_id: UUID, **kwargs: Any) -> None:
         started, agent, model = self._starts.pop(run_id, (time.perf_counter(), self.default_agent, "unknown"))
@@ -122,12 +126,21 @@ class CallTracker(BaseCallbackHandler):
             totals["tokens_out"] += tokens_out
             totals["cost"] += cost
             totals["seconds"] += seconds
-        self._write({
-            "event": "response", "status": 200, "agent": agent, "model": model,
-            "tokens_in": tokens_in, "tokens_out": tokens_out, "cost": round(cost, 6),
-            "latency_ms": round(seconds * 1000), "decision": "tool" if tool_calls else "answer",
-            "tool_calls": tool_calls, "totals": {**self.session, "cost": round(self.session["cost"], 6)},
-        })
+        self._write(
+            {
+                "event": "response",
+                "status": 200,
+                "agent": agent,
+                "model": model,
+                "tokens_in": tokens_in,
+                "tokens_out": tokens_out,
+                "cost": round(cost, 6),
+                "latency_ms": round(seconds * 1000),
+                "decision": "tool" if tool_calls else "answer",
+                "tool_calls": tool_calls,
+                "totals": {**self.session, "cost": round(self.session["cost"], 6)},
+            }
+        )
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         _, agent, model = self._starts.pop(run_id, (0, self.default_agent, "unknown"))
@@ -160,5 +173,12 @@ class CallTracker(BaseCallbackHandler):
             count = json.loads(content).get("count")
         except (TypeError, ValueError, AttributeError):
             pass
-        self._write({"event": "tool_end", "agent": agent, "tool": name, "rows": count,
-                     "latency_ms": round((time.perf_counter() - started) * 1000)})
+        self._write(
+            {
+                "event": "tool_end",
+                "agent": agent,
+                "tool": name,
+                "rows": count,
+                "latency_ms": round((time.perf_counter() - started) * 1000),
+            }
+        )

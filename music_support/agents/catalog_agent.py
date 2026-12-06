@@ -35,13 +35,13 @@ def preferences_section(preferences: list[str]) -> str:
     if preferences:
         return (
             f"\nThis customer's known music preferences: {', '.join(preferences)}.\n"
-            "- For open-ended requests (\"recommend something\", \"what should I listen to?\"),\n"
+            '- For open-ended requests ("recommend something", "what should I listen to?"),\n'
             "  search for these genres or artists first and say which preference you used.\n"
             "- Never mention any other preference as theirs.\n"
         )
     return (
         "\nThis customer has told us no music preferences.\n"
-        "- Never say \"based on your preferences\" or guess what they like.\n"
+        '- Never say "based on your preferences" or guess what they like.\n'
         "- For an open-ended request, offer a short varied selection and ask which\n"
         "  genres or artists they enjoy.\n"
     )

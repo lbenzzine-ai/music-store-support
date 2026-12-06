@@ -36,7 +36,7 @@ HEADERS = {
     "User-Agent": "music-store-support-capstone/1.0 "
     "(educational project; https://github.com/lbenzzine-ai/music-store-support) python-requests"
 }
-DELAY_SECONDS = 1.0   # between requests: Wikipedia rate-limits fast callers (HTTP 429)
+DELAY_SECONDS = 1.0  # between requests: Wikipedia rate-limits fast callers (HTTP 429)
 MAX_RETRIES = 5
 
 TARGET_ARTISTS = 50
@@ -44,10 +44,32 @@ TARGET_ARTISTS = 50
 MUST_INCLUDE = ["AC/DC", "Black Sabbath", "Miles Davis", "Iron Maiden", "Queen", "Led Zeppelin"]
 MAX_CHARS = 12_000
 SKIP = {"Various Artists", "Lost", "The Office", "Heroes", "Battlestar Galactica", "Battlestar Galactica (Classic)"}
-CUT_AT = ("== Discography", "== References", "== See also", "== Notes", "== External links",
-          "== Further reading", "== Bibliography", "== Filmography", "== Awards and nominations")
-MUSIC_WORDS = ("band", "singer", "musician", "rapper", "composer", "guitarist", "songwriter",
-               "album", "group", "drummer", "pianist", "trumpeter", "music")
+CUT_AT = (
+    "== Discography",
+    "== References",
+    "== See also",
+    "== Notes",
+    "== External links",
+    "== Further reading",
+    "== Bibliography",
+    "== Filmography",
+    "== Awards and nominations",
+)
+MUSIC_WORDS = (
+    "band",
+    "singer",
+    "musician",
+    "rapper",
+    "composer",
+    "guitarist",
+    "songwriter",
+    "album",
+    "group",
+    "drummer",
+    "pianist",
+    "trumpeter",
+    "music",
+)
 
 
 def api(**params) -> dict:
@@ -70,8 +92,15 @@ def api(**params) -> dict:
 def find_page(artist: str) -> str | None:
     """Return the title of the artist's music page, or None."""
     candidates = [f"{artist} (band)", f"{artist} (musician)", f"{artist} (singer)", artist]
-    data = api(action="query", titles="|".join(candidates), prop="pageprops|extracts",
-               exintro=1, explaintext=1, exlimit="max", redirects=1)
+    data = api(
+        action="query",
+        titles="|".join(candidates),
+        prop="pageprops|extracts",
+        exintro=1,
+        explaintext=1,
+        exlimit="max",
+        redirects=1,
+    )
     pages = {p["title"]: p for p in data["query"]["pages"] if not p.get("missing")}
     redirects = {r["from"]: r["to"] for r in data["query"].get("redirects", [])}
     normalized = {n["from"]: n["to"] for n in data["query"].get("normalized", [])}
@@ -108,7 +137,9 @@ def write_attribution() -> int:
     for page in sorted(OUT_DIR.glob("*.md")):
         if page.name == "ATTRIBUTION.md":
             continue
-        meta = dict(line.split(": ", 1) for line in page.read_text(encoding="utf-8").split("---")[1].strip().splitlines())
+        meta = dict(
+            line.split(": ", 1) for line in page.read_text(encoding="utf-8").split("---")[1].strip().splitlines()
+        )
         entries.append(f"- {meta['artist']}: [{meta['title']}]({meta['url']})")
     lines = [
         "# Attribution",
@@ -148,9 +179,12 @@ def main() -> None:
         existing = OUT_DIR / f"{slug(artist)}.md"
         if existing.exists() and "--refresh" not in sys.argv:
             meta = dict(
-                line.split(": ", 1) for line in existing.read_text(encoding="utf-8").split("---")[1].strip().splitlines()
+                line.split(": ", 1)
+                for line in existing.read_text(encoding="utf-8").split("---")[1].strip().splitlines()
             )
-            saved.append((artist, meta.get("title", artist), meta.get("url", ""), len(existing.read_text(encoding="utf-8"))))
+            saved.append(
+                (artist, meta.get("title", artist), meta.get("url", ""), len(existing.read_text(encoding="utf-8")))
+            )
             print(f"kept    {artist:<32} (already fetched)")
             continue
         try:
@@ -175,8 +209,10 @@ def main() -> None:
 
     for artist, reason in skipped:
         print(f"skipped {artist:<32} ({reason})")
-    print(f"\nSaved {len(saved)} artists to {OUT_DIR.relative_to(ROOT)} "
-          f"({sum(n for *_, n in saved):,} characters). Skipped {len(skipped)}.")
+    print(
+        f"\nSaved {len(saved)} artists to {OUT_DIR.relative_to(ROOT)} "
+        f"({sum(n for *_, n in saved):,} characters). Skipped {len(skipped)}."
+    )
 
 
 if __name__ == "__main__":

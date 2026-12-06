@@ -20,9 +20,9 @@ from langgraph_supervisor import create_supervisor
 from music_support.agents.catalog_agent import build_catalog_agent
 from music_support.agents.invoice_agent import build_invoice_agent
 from music_support.agents.knowledge_agent import build_knowledge_agent
-from music_support.tools.catalog import get_best_selling_albums
 from music_support.config import get_llm
 from music_support.state import SupportState
+from music_support.tools.catalog import get_best_selling_albums
 
 SUPERVISOR_PROMPT = """\
 You are the front desk of a digital music store. You do not look anything up
@@ -213,8 +213,10 @@ def ambiguous_track_question(state: dict) -> str | None:
         return None  # no list item with that number, so it can only be the ID
     item = re.sub(r"[*_`]", "", items[n - 1]).strip()
     item = item if len(item) <= 80 else item[:79] + "…"
-    return (f"Just to check: do you mean **track ID {n}** in the store's catalog, "
-            f"or **the {_ordinal(n)} song in my last answer** ({item})?")
+    return (
+        f"Just to check: do you mean **track ID {n}** in the store's catalog, "
+        f"or **the {_ordinal(n)} song in my last answer** ({item})?"
+    )
 
 
 def clarify_node(state: dict) -> dict:
@@ -306,6 +308,8 @@ def build_supervisor(llm=None, catalog_llm=None, invoice_llm=None, knowledge_llm
     router.add_node("knowledge_agent", build_knowledge_agent(knowledge_llm or llm))
     router.add_node("clarify", clarify_node)
     router.add_conditional_edges(
-        START, route, ["clarify", "catalog_agent", "knowledge_agent", "supervisor_team"],
+        START,
+        route,
+        ["clarify", "catalog_agent", "knowledge_agent", "supervisor_team"],
     )
     return router.compile(checkpointer=checkpointer)

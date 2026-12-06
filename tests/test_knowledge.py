@@ -20,16 +20,19 @@ from tests.test_agents import ScriptedModel, tool_call
 
 PAGES = {
     "miles-davis.md": (
-        "Miles Davis", "Miles Davis",
+        "Miles Davis",
+        "Miles Davis",
         "Miles Davis was an American jazz trumpeter, bandleader and composer.\n\n"
         "== Kind of Blue ==\n\nKind of Blue, recorded in 1959, is his best known album and a landmark of modal jazz.",
     ),
     "iron-maiden.md": (
-        "Iron Maiden", "Iron Maiden",
+        "Iron Maiden",
+        "Iron Maiden",
         "Iron Maiden are an English heavy metal band formed in Leyton, East London, in 1975 by bassist Steve Harris.",
     ),
     "black-sabbath.md": (
-        "Black Sabbath", "Black Sabbath",
+        "Black Sabbath",
+        "Black Sabbath",
         "Black Sabbath were an English heavy metal band from Birmingham. Their 1970 album Paranoid "
         "includes the song Paranoid, sung by Ozzy Osbourne.",
     ),
@@ -53,7 +56,9 @@ def docs(tmp_path):
     folder.mkdir()
     for name, (artist, title, body) in PAGES.items():
         url = "https://en.wikipedia.org/wiki/" + title.replace(" ", "_")
-        (folder / name).write_text(f"---\nartist: {artist}\ntitle: {title}\nurl: {url}\nlicense: CC BY-SA 4.0\n---\n\n{body}\n")
+        (folder / name).write_text(
+            f"---\nartist: {artist}\ntitle: {title}\nurl: {url}\nlicense: CC BY-SA 4.0\n---\n\n{body}\n"
+        )
     (folder / "ATTRIBUTION.md").write_text("# Attribution\n")
     return folder
 
@@ -67,6 +72,7 @@ def index(docs, tmp_path):
 
 
 # ---- chunking ----------------------------------------------------------------
+
 
 def test_parse_document_reads_header():
     meta, body = parse_document("---\nartist: Queen\nurl: https://x\n---\n\nText here.")
@@ -96,6 +102,7 @@ def test_attribution_file_is_not_indexed(docs):
 
 # ---- index -------------------------------------------------------------------
 
+
 def test_search_finds_the_right_artist(index):
     hits = index.search("Where were Iron Maiden formed? London?")
     assert hits[0]["artist"] == "Iron Maiden"
@@ -117,7 +124,9 @@ def test_index_is_cached_until_pages_change(docs, tmp_path):
     first = len(calls)
     KnowledgeIndex.load_or_build(docs, tmp_path, embed=counting_embed)
     assert len(calls) == first  # cache hit: nothing re-embedded
-    (docs / "iron-maiden.md").write_text((docs / "iron-maiden.md").read_text() + "\nThey released The Number of the Beast in 1982.\n")
+    (docs / "iron-maiden.md").write_text(
+        (docs / "iron-maiden.md").read_text() + "\nThey released The Number of the Beast in 1982.\n"
+    )
     KnowledgeIndex.load_or_build(docs, tmp_path, embed=counting_embed)
     assert len(calls) > first  # pages changed: rebuilt
     assert json.loads((tmp_path / "index.json").read_text())["chunks"] >= 3
@@ -130,6 +139,7 @@ def test_missing_pages_give_a_clear_error(tmp_path):
 
 
 # ---- tool, agent, routing -----------------------------------------------------
+
 
 def test_tool_returns_passages_with_sources(index):
     out = search_music_knowledge.invoke({"question": "Kind of Blue trumpeter jazz album"})
@@ -178,8 +188,13 @@ def test_supervisor_routes_background_questions_to_knowledge_agent(index):
         catalog_llm=ScriptedModel(responses=[AIMessage(content="unused")]),
         invoice_llm=ScriptedModel(responses=[AIMessage(content="unused")]),
         knowledge_llm=ScriptedModel(
-            responses=[tool_call("search_music_knowledge", {"question": "Miles Davis"}), AIMessage(content="jazz trumpeter")]
+            responses=[
+                tool_call("search_music_knowledge", {"question": "Miles Davis"}),
+                AIMessage(content="jazz trumpeter"),
+            ]
         ),
     )
-    result = graph.invoke({"messages": [HumanMessage("Tell me about Miles Davis")], "is_verified": True, "customer_id": 1})
+    result = graph.invoke(
+        {"messages": [HumanMessage("Tell me about Miles Davis")], "is_verified": True, "customer_id": 1}
+    )
     assert "knowledge_agent" in {m.name for m in result["messages"] if isinstance(m, AIMessage)}

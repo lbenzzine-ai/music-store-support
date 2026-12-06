@@ -16,14 +16,20 @@ def usage(tokens_in: int, tokens_out: int) -> dict:
 def run_traced(tmp_path):
     llm = ScriptedModel(
         responses=[
-            AIMessage(content="", tool_calls=[{"name": "get_invoices", "args": {}, "id": "c1"}], usage_metadata=usage(100, 10)),
+            AIMessage(
+                content="", tool_calls=[{"name": "get_invoices", "args": {}, "id": "c1"}], usage_metadata=usage(100, 10)
+            ),
             AIMessage(content="Your latest invoice is #382, $8.91.", usage_metadata=usage(300, 20)),
         ]
     )
     tracker = CallTracker(default_agent="invoice_agent", path=tmp_path / "trace.jsonl")
     tracker.new_turn()
     build_invoice_agent(llm).invoke(
-        {"messages": [HumanMessage("My last invoice? My email is luisg@embraer.com.br")], "customer_id": 1, "is_verified": True},
+        {
+            "messages": [HumanMessage("My last invoice? My email is luisg@embraer.com.br")],
+            "customer_id": 1,
+            "is_verified": True,
+        },
         config={"callbacks": [tracker]},
     )
     events = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text().splitlines()]

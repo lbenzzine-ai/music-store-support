@@ -1,0 +1,15 @@
+# Never copy secrets or local data into the image.
+.env
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+data/
+trace_viewer/sessions/
+knowledge/index.npz
+knowledge/index.json
+*.zip
+.DS_Store

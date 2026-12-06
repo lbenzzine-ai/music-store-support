@@ -29,6 +29,7 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "preferences
 
 # ---- merging -------------------------------------------------------------
 
+
 def merge_preferences(existing: Iterable[str], new: Iterable[str]) -> set[str]:
     """Set-union merge: keep every existing preference, add new ones.
 
@@ -45,6 +46,7 @@ def merge_preferences(existing: Iterable[str], new: Iterable[str]) -> set[str]:
 
 
 # ---- storage -------------------------------------------------------------
+
 
 class PreferenceStore:
     """Per-customer preferences in a SQLite file. Adds only; never deletes."""
@@ -88,6 +90,7 @@ class PreferenceStore:
 
 
 # ---- extraction ----------------------------------------------------------
+
 
 class PreferenceExtraction(BaseModel):
     """The model's structured answer about one customer message."""
@@ -138,6 +141,7 @@ def make_llm_extractor(llm=None) -> Extractor:
 
 
 # ---- graph steps ---------------------------------------------------------
+
 
 def _last_customer_text(state: dict) -> str:
     for m in reversed(state.get("messages", [])):

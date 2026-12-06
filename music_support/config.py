@@ -7,10 +7,12 @@ from dotenv import load_dotenv
 load_dotenv()
 
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+# Optional: any OpenAI-compatible endpoint (Azure OpenAI, a local server, a proxy). Empty = OpenAI itself.
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL") or None
+EMBED_MODEL = os.getenv("OPENAI_EMBED_MODEL", "text-embedding-3-small")
 
 CHINOOK_URL = (
-    "https://raw.githubusercontent.com/lerocha/chinook-database/master/"
-    "ChinookDatabase/DataSources/Chinook_Sqlite.sql"
+    "https://raw.githubusercontent.com/lerocha/chinook-database/master/ChinookDatabase/DataSources/Chinook_Sqlite.sql"
 )
 
 
@@ -27,4 +29,4 @@ def get_llm():
     from langchain_openai import ChatOpenAI
 
     require_api_key()
-    return ChatOpenAI(model=OPENAI_MODEL, temperature=0)
+    return ChatOpenAI(model=OPENAI_MODEL, temperature=0, base_url=OPENAI_BASE_URL)

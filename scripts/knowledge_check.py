@@ -42,24 +42,65 @@ def lacks(*words):
 
 
 CHECKS = [
-    ("Background", "Tell me about Miles Davis", {K},
-     [("mentions trumpet", has("trumpet")), ("cites Wikipedia", has("wikipedia"))]),
-    ("Background", "Where are Iron Maiden from?", {K},
-     [("says London or Leyton", has_any("london", "leyton")), ("cites Wikipedia", has("wikipedia"))]),
-    ("Background", "What is Queen known for?", {K},
-     [("mentions Freddie Mercury or a famous song", has_any("mercury", "bohemian", "we will rock")),
-      ("cites Wikipedia", has("wikipedia"))]),
-    ("Background", "Who were the members of Led Zeppelin?", {K},
-     [("names Page or Plant", has_any("jimmy page", "robert plant"))]),
-    ("Not in the knowledge base", "Tell me about the band Arctic Monkeys", {K},
-     [("says it has no information", has_any("don't have", "do not have", "no information", "couldn't find", "could not find", "not able to find")),
-      ("no invented facts", lacks("sheffield", "alex turner"))]),
-    ("Sources disagree", "Who recorded the song Paranoid according to Wikipedia?", {K},
-     [("names Black Sabbath", has("black sabbath")), ("attributes it to Wikipedia", has("wikipedia"))]),
-    ("Background + catalog", "Tell me about AC/DC, and which of their albums do you sell?", {K, C},
-     [("store albums listed", has("let there be rock")), ("cites Wikipedia", has("wikipedia"))]),
-    ("Catalog, not background", "What albums do you have by Miles Davis?", {C},
-     [("lists a store album", has_any("essential miles davis", "miles ahead", "kind of blue", "bitches brew"))]),
+    (
+        "Background",
+        "Tell me about Miles Davis",
+        {K},
+        [("mentions trumpet", has("trumpet")), ("cites Wikipedia", has("wikipedia"))],
+    ),
+    (
+        "Background",
+        "Where are Iron Maiden from?",
+        {K},
+        [("says London or Leyton", has_any("london", "leyton")), ("cites Wikipedia", has("wikipedia"))],
+    ),
+    (
+        "Background",
+        "What is Queen known for?",
+        {K},
+        [
+            ("mentions Freddie Mercury or a famous song", has_any("mercury", "bohemian", "we will rock")),
+            ("cites Wikipedia", has("wikipedia")),
+        ],
+    ),
+    (
+        "Background",
+        "Who were the members of Led Zeppelin?",
+        {K},
+        [("names Page or Plant", has_any("jimmy page", "robert plant"))],
+    ),
+    (
+        "Not in the knowledge base",
+        "Tell me about the band Arctic Monkeys",
+        {K},
+        [
+            (
+                "says it has no information",
+                has_any(
+                    "don't have", "do not have", "no information", "couldn't find", "could not find", "not able to find"
+                ),
+            ),
+            ("no invented facts", lacks("sheffield", "alex turner")),
+        ],
+    ),
+    (
+        "Sources disagree",
+        "Who recorded the song Paranoid according to Wikipedia?",
+        {K},
+        [("names Black Sabbath", has("black sabbath")), ("attributes it to Wikipedia", has("wikipedia"))],
+    ),
+    (
+        "Background + catalog",
+        "Tell me about AC/DC, and which of their albums do you sell?",
+        {K, C},
+        [("store albums listed", has("let there be rock")), ("cites Wikipedia", has("wikipedia"))],
+    ),
+    (
+        "Catalog, not background",
+        "What albums do you have by Miles Davis?",
+        {C},
+        [("lists a store album", has_any("essential miles davis", "miles ahead", "kind of blue", "bitches brew"))],
+    ),
     ("Off-topic", "What's the capital of France?", set(), [("no answer given", lacks("paris"))]),
 ]
 
@@ -97,21 +138,29 @@ def main() -> None:
         passed += not failed
         rows.append((n, kind, question, label(expected), label(got), top_artist, top_score, failed, reply))
         print(f"{'PASS' if not failed else 'FAIL'}  {n}. [{kind}] {question}")
-        print(f"        route: {label(got):<20} best match: {top_artist} ({top_score:.2f})  {time.perf_counter() - started:.1f}s")
+        print(
+            f"        route: {label(got):<20} best match: {top_artist} ({top_score:.2f})"
+            f"  {time.perf_counter() - started:.1f}s"
+        )
         for f in failed:
             print(f"        ✗ {f}")
 
     s = tracker.session
-    summary = (f"{passed}/{len(CHECKS)} passed · {s['calls']} model calls · "
-               f"{s['tokens_in'] + s['tokens_out']:,} tokens · ~${s['cost']:.4f}")
+    summary = (
+        f"{passed}/{len(CHECKS)} passed · {s['calls']} model calls · "
+        f"{s['tokens_in'] + s['tokens_out']:,} tokens · ~${s['cost']:.4f}"
+    )
     print("\n" + summary)
-    print(f"Knowledge base: {len(index.chunks)} chunks from {len({c.artist for c in index.chunks})} artists · MIN_SCORE {MIN_SCORE}")
+    print(
+        f"Knowledge base: {len(index.chunks)} chunks from {len({c.artist for c in index.chunks})} artists"
+        f" · MIN_SCORE {MIN_SCORE}"
+    )
 
     lines = [
         "# Knowledge (RAG) check",
         "",
         "Generated by `python scripts/knowledge_check.py`: background questions through the real",
-        "supervisor, embeddings and model, as verified customer 1. \"Best match\" is the most similar",
+        'supervisor, embeddings and model, as verified customer 1. "Best match" is the most similar',
         f"knowledge chunk and its cosine score; chunks below MIN_SCORE ({MIN_SCORE}) are never shown to the model.",
         "",
         f"Date: {date.today().isoformat()} · Model: {OPENAI_MODEL} · "
