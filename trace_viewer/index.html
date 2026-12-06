@@ -1,165 +1,419 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
-<title>Model call tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal flow · Music Store Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#1e1e1e; --panel:#252526; --ink:#e6e9ee; --muted:#8b949e; --accent:#d97757; --db:#6fa8dc; --ok:#8fa98f; --err:#e39b9b; --line:#3a3f47; }
-  html,body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 -apple-system, "Segoe UI", sans-serif; }
-  .wrap { padding:14px 16px; max-width:720px; }
-  h1 { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); margin:0 0 10px; font-weight:600; }
-  .stats { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-bottom:14px; }
-  .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
-  .stat small { display:block; color:var(--muted); font-size:11px; } .stat b { font-size:16px; font-variant-numeric:tabular-nums; }
-  .node { background:var(--panel); border:2px solid var(--line); border-radius:10px; padding:6px 12px; display:flex; align-items:center; gap:10px; transition:border-color .25s, box-shadow .25s; }
-  .node.on { border-color:var(--accent); box-shadow:0 0 0 3px rgba(217,119,87,.18); }
-  .node.db.on { border-color:var(--db); box-shadow:0 0 0 3px rgba(111,168,220,.18); }
-  .node .ic { width:30px; height:30px; border-radius:50%; background:#2d3139; display:grid; place-items:center; font-size:15px; }
-  .node b { display:block; font-size:14px; } .node small { color:var(--muted); font-size:12px; }
-  .link { position:relative; height:38px; margin-left:28px; border-left:2px solid var(--line); }
-  .dot { position:absolute; left:-7px; width:12px; height:12px; border-radius:50%; background:var(--accent); opacity:0; top:0; }
-  .dot.dbdot { background:var(--db); } .dot.back { background:#e6e9ee; }
-  .dot.down { animation:down .9s ease-in-out forwards; } .dot.up { animation:up .9s ease-in-out forwards; }
-  @keyframes down { from{top:-6px;opacity:1} to{top:30px;opacity:1} } @keyframes up { from{top:30px;opacity:1} to{top:-6px;opacity:1} }
-  .lab { position:absolute; left:14px; top:10px; font:12px/1 ui-monospace, Menlo, monospace; color:var(--ink); background:#2d3139; padding:4px 8px; border-radius:6px; opacity:0; transition:opacity .2s; white-space:nowrap; }
-  .lab.show { opacity:1; }
-  table { width:100%; border-collapse:collapse; margin-top:14px; font:12px/1.5 ui-monospace, Menlo, monospace; }
-  th { text-align:left; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); padding:3px 6px; }
-  td { padding:3px 6px; border-bottom:1px solid #2b2f36; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
-  .log { margin-top:12px; font:11.5px/1.5 ui-monospace, Menlo, monospace; color:var(--muted); border-top:1px solid var(--line); padding-top:6px; white-space:pre; overflow:hidden; }
-  .log .ok { color:var(--ok); } .log .err { color:var(--err); } .log .db { color:var(--db); } .log .hand { color:#c9a0dc; }
-  .hint { color:var(--muted); font-size:12px; margin-top:10px; }
+  :root {
+    --console:#1E2A3A; --well:#172231; --panel:#243347; --edge:#33455C; --ink:#E8EDF4; --dim:#8C9AB0;
+    --model:#F2A93B; --db:#2BB3A3; --hand:#9B6BD3; --wiki:#7BBF6A; --err:#E5736B;
+  }
+  * { box-sizing:border-box; }
+  html { scrollbar-width:thin; scrollbar-color:#3A4B62 transparent; }
+  html, body { margin:0; background:var(--console); color:var(--ink); font:13px/1.45 "Instrument Sans", system-ui, sans-serif; }
+  .console { padding:14px 16px 12px; display:grid; gap:14px; }
+  .console.embed { padding-top:12px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; }
+  header h2 { font-size:14px; font-weight:600; margin:0; letter-spacing:.01em; }
+  header .live { color:var(--dim); font-size:12px; display:flex; align-items:center; gap:6px; }
+  header .live i { width:7px; height:7px; border-radius:50%; background:var(--edge); display:inline-block; transition:background .2s, box-shadow .2s; }
+  header .live.busy i { background:var(--model); box-shadow:0 0 8px var(--model); }
+
+  /* ---- signal flow ---- */
+  .flow { position:relative; background:var(--well); border:1px solid var(--edge); border-radius:12px; padding:14px 12px 16px; }
+  .tier { display:flex; justify-content:center; gap:8px; position:relative; z-index:2; }
+  .tier + .tier { margin-top:34px; }
+  .tier.boss + .tier { margin-top:40px; }
+  /* database under Catalog and Invoice, Wikipedia under Knowledge, with room between for the cables */
+  .tier.sources { display:grid; grid-template-columns:2fr 1fr; justify-items:center; gap:8px; margin-top:44px; }
+  .dev { display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:9px; background:var(--panel); border:1px solid var(--edge);
+         min-width:0; transition:border-color .25s, background .25s, transform .25s; }
+  .agents .dev { flex:1 1 0; }
+  .dev .led { width:8px; height:8px; border-radius:50%; background:#3A4C63; flex:none; transition:background .2s, box-shadow .2s; }
+  .dev b { display:block; font-weight:600; font-size:12.5px; white-space:nowrap; }
+  .dev small { display:block; color:var(--dim); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; }
+  .dev.on { border-color:var(--c); background:color-mix(in srgb, var(--c) 12%, var(--panel)); transform:translateY(-1px); }
+  .dev.on .led { background:var(--c); box-shadow:0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent), 0 0 12px var(--c); }
+  .dev.busy .led { animation:blink .6s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  #d-api { --c:var(--model); } #d-supervisor, #d-catalog_agent, #d-invoice_agent, #d-knowledge_agent { --c:var(--model); }
+  #d-db { --c:var(--db); } #d-wiki { --c:var(--wiki); }
+  svg.cables { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; overflow:visible; }
+  svg.cables .cable { fill:none; stroke:var(--edge); stroke-width:1.5; }
+  svg.cables .cable.hot { stroke-width:2; }
+  .caption { margin-top:12px; text-align:center; color:var(--ink); font-size:12.5px; min-height:18px; }
+  .caption em { font-style:normal; color:var(--dim); }
+
+  /* ---- readouts ---- */
+  .readouts { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  .readout { background:var(--well); border:1px solid var(--edge); border-radius:10px; padding:7px 10px; }
+  .readout small { color:var(--dim); font-size:11px; display:block; }
+  .readout b { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
+
+  /* ---- meters and timeline ---- */
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .block h3 { margin:0 0 8px; font-size:12px; font-weight:600; color:var(--dim); }
+  .meter { display:grid; grid-template-columns:72px 1fr auto; align-items:center; gap:8px; font-size:12px; margin-bottom:6px; }
+  .meter .bar { height:6px; border-radius:3px; background:var(--well); overflow:hidden; }
+  .meter .bar span { display:block; height:100%; width:0; background:var(--model); border-radius:3px; transition:width .6s cubic-bezier(.2,.8,.2,1); }
+  .meter .n { color:var(--dim); font-variant-numeric:tabular-nums; min-width:58px; text-align:right; }
+  .timeline { display:grid; gap:4px; }
+  .tick { display:grid; grid-template-columns:62px 1fr; align-items:center; gap:8px; font-size:11.5px; }
+  .tick .who { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tick .span { height:14px; border-radius:4px; background:color-mix(in srgb, var(--model) 70%, transparent); position:relative; min-width:3px;
+                transform-origin:left; animation:grow .5s cubic-bezier(.2,.8,.2,1); }
+  .tick .span.tool { background:color-mix(in srgb, var(--model) 30%, transparent); border:1px solid color-mix(in srgb, var(--model) 70%, transparent); }
+  .tick .span i { position:absolute; left:6px; top:0; line-height:14px; font-style:normal; font-size:10.5px; color:var(--console); white-space:nowrap; font-weight:600; }
+  .tick .span.tool i { color:var(--ink); }
+  @keyframes grow { from { transform:scaleX(0); } }
+  .empty { color:var(--dim); font-size:12px; }
+
+  /* ---- log ---- */
+  .log { background:var(--well); border:1px solid var(--edge); border-radius:10px; padding:8px 10px; font:11.5px/1.6 "JetBrains Mono", ui-monospace, monospace;
+         color:var(--dim); max-height:150px; overflow-y:auto; white-space:pre-wrap; }
+  .log .model { color:var(--model); } .log .db { color:var(--db); } .log .wiki { color:var(--wiki); } .log .hand { color:var(--hand); } .log .err { color:var(--err); } .log .verify { color:#C9D3E0; }
+  .note { color:var(--dim); font-size:11px; }
+
+  /* the console usually sits in a ~430-520px column: tighten everything */
+  @media (max-width: 600px) {
+    .console { padding:14px 14px 12px; gap:12px; }
+    .flow { padding:12px 8px 14px; }
+    .tier { gap:6px; }
+    .dev { padding:6px 7px; gap:6px; }
+    .agents .dev small { display:none; }
+    .dev b { font-size:12px; }
+    .readouts { grid-template-columns:repeat(2, 1fr); }
+    .split { grid-template-columns:1fr; gap:12px; }
+  }
+  @media (max-width: 440px) {
+    .console { padding:12px 10px 10px; }
+    .tier { flex-wrap:wrap; justify-content:center; }
+    .flow { padding:12px 4px 12px; }
+    .agents { gap:3px; }
+    .agents .dev .led { width:6px; height:6px; }
+    .agents .dev { flex:1 1 0; min-width:0; padding:6px 4px; gap:4px; }
+    .agents .dev b { font-size:10.5px; }
+    .tier.sources { grid-template-columns:1fr 1fr; gap:10px; }
+    .sources .dev { min-width:0; max-width:100%; }
+    .sources .dev small { display:none; }
+    .sources .dev b { font-size:11px; white-space:normal; }
+    .dev b { font-size:11.5px; }
+    .dev small { white-space:normal; }
+    .caption { font-size:11.5px; }
+    .log { font-size:10.5px; white-space:pre-wrap; word-break:break-word; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dev, .meter .bar span, .tick .span { transition:none; animation:none; }
+    .dev.busy .led { animation:none; }
+  }
 </style>
-<div class="wrap">
-  <h1>Model call tracker</h1>
-  <div class="stats">
-    <div class="stat"><small>Model calls</small><b id="s-calls">0</b></div>
-    <div class="stat"><small>Tokens in</small><b id="s-in">0</b></div>
-    <div class="stat"><small>Tokens out</small><b id="s-out">0</b></div>
-    <div class="stat"><small>Est. cost</small><b id="s-cost">$0.0000</b></div>
-    <div class="stat"><small>Avg latency</small><b id="s-lat">–</b></div>
+
+<div class="console" id="console">
+  <header>
+    <h2>Signal flow</h2>
+    <span class="live" id="live"><i></i><span id="live-text">idle</span></span>
+  </header>
+
+  <div class="flow" id="flow">
+    <svg class="cables" id="cables" aria-hidden="true"></svg>
+    <div class="tier"><div class="dev" id="d-api"><span class="led"></span><div><b>OpenAI API</b><small id="api-sub">language model</small></div></div></div>
+    <div class="tier boss">
+      <div class="dev" id="d-supervisor"><span class="led"></span><div><b>Supervisor</b><small>routes each question</small></div></div>
+    </div>
+    <div class="tier agents">
+      <div class="dev" id="d-catalog_agent"><span class="led"></span><div><b>Catalog</b><small>music</small></div></div>
+      <div class="dev" id="d-invoice_agent"><span class="led"></span><div><b>Invoice</b><small>account</small></div></div>
+      <div class="dev" id="d-knowledge_agent"><span class="led"></span><div><b>Knowledge</b><small>artists</small></div></div>
+    </div>
+    <div class="tier sources">
+      <div class="dev" id="d-db"><span class="led"></span><div><b>Chinook database</b><small id="db-sub">parameterized SQL</small></div></div>
+      <div class="dev" id="d-wiki"><span class="led"></span><div><b>Wikipedia pages</b><small id="wiki-sub">similarity search</small></div></div>
+    </div>
+    <div class="caption" id="caption"><em>Ask a question to see it travel through the system.</em></div>
   </div>
 
-  <div class="node" id="n-api"><div class="ic">☁</div><div><b>OpenAI API</b><small id="api-model">runs the model</small></div></div>
-  <div class="link"><div class="dot" id="d1"></div><div class="lab" id="t1"></div></div>
-  <div class="node" id="n-app"><div class="ic">🐍</div><div><b>Music store app</b><small id="app-agent">waiting for a question</small></div></div>
-  <div class="link"><div class="dot dbdot" id="d2"></div><div class="lab" id="t2"></div></div>
-  <div class="node db" id="n-db"><div class="ic">🎵</div><div><b>Chinook DB</b><small id="db-tool">tools run parameterized SQL</small></div></div>
+  <div class="readouts">
+    <div class="readout"><small>Model calls</small><b id="r-calls">0</b></div>
+    <div class="readout"><small>Tokens</small><b id="r-tokens">0</b></div>
+    <div class="readout"><small>Cost</small><b id="r-cost">$0.0000</b></div>
+    <div class="readout"><small>Avg latency</small><b id="r-lat">–</b></div>
+  </div>
 
-  <table>
-    <thead><tr><th>Agent</th><th class="n">Calls</th><th class="n">Tokens in</th><th class="n">Tokens out</th><th class="n">Est. cost</th><th class="n">Avg ms</th></tr></thead>
-    <tbody id="agents"></tbody>
-  </table>
+  <div class="split">
+    <div class="block">
+      <h3>Tokens by agent</h3>
+      <div id="meters"></div>
+    </div>
+    <div class="block">
+      <h3>Last model calls</h3>
+      <div class="timeline" id="timeline"><div class="empty">No calls yet.</div></div>
+    </div>
+  </div>
 
-  <div class="log" id="log"></div>
-  <div class="hint">Reads trace.jsonl every 0.25s. Message text is never logged.</div>
+  <div class="log" id="log" aria-live="polite"></div>
+  <div class="note">Message text is never recorded, only who called whom, timings and token counts.</div>
 </div>
+
 <script>
-  const q = (s) => document.querySelector(s);
-  let seen = 0, latencySum = 0, latencyN = 0;
-  const totals = { calls: 0, tin: 0, tout: 0, cost: 0 };
-  const agents = {};
+  const $ = (s) => document.querySelector(s);
+  const params = new URLSearchParams(location.search);
+  const TRACE = params.get('trace') || 'trace.jsonl';
+  if (params.get('embed')) $('#console').classList.add('embed');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const on = (id) => { document.querySelectorAll('.node').forEach(n => n.classList.remove('on')); if (id) q(id).classList.add('on'); };
-  const travel = (link, label, dir, back) => {
-    const d = q('#d' + link), t = q('#t' + link);
-    d.className = 'dot' + (link === 2 ? ' dbdot' : '') + (back ? ' back' : '');
-    void d.offsetWidth; d.classList.add(dir);
-    t.textContent = label; t.classList.add('show');
-    clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+  const AGENTS = ['supervisor', 'catalog_agent', 'invoice_agent', 'knowledge_agent'];
+  const LABEL = { supervisor:'Supervisor', catalog_agent:'Catalog', invoice_agent:'Invoice', knowledge_agent:'Knowledge' };
+  const WIKI_TOOLS = ['search_music_knowledge'];
+  const COLOR = { model:'#F2A93B', db:'#2BB3A3', hand:'#9B6BD3', wiki:'#7BBF6A' };
+
+  // ---- cables ---------------------------------------------------------------
+  const svg = $('#cables');
+  const cables = {};
+  const key = (a, b) => [a, b].sort().join('|');
+  const anchor = (id, side) => {
+    const f = $('#flow').getBoundingClientRect(), r = $('#d-' + id).getBoundingClientRect();
+    return { x: r.left - f.left + r.width / 2, y: side === 'top' ? r.top - f.top : r.bottom - f.top };
   };
-  const log = (txt, cls) => {
-    const l = q('#log'), e = document.createElement('div');
-    e.textContent = txt; if (cls) e.className = cls; l.appendChild(e);
-    while (l.children.length > 16) l.removeChild(l.firstChild);
+  // A point along the top edge of a box: frac 0 is the left corner, 1 the right.
+  const topAt = (id, frac) => {
+    const f = $('#flow').getBoundingClientRect(), r = $('#d-' + id).getBoundingClientRect();
+    return { x: r.left - f.left + r.width * frac, y: r.top - f.top };
   };
-  const fmt = (n) => n.toLocaleString();
-  const money = (n) => '$' + n.toFixed(4);
-  const time = (ts) => new Date(ts * 1000).toLocaleTimeString();
-
-  function render() {
-    q('#s-calls').textContent = fmt(totals.calls);
-    q('#s-in').textContent = fmt(totals.tin);
-    q('#s-out').textContent = fmt(totals.tout);
-    q('#s-cost').textContent = money(totals.cost);
-    q('#s-lat').textContent = latencyN ? Math.round(latencySum / latencyN) + ' ms' : '–';
-    q('#agents').innerHTML = Object.entries(agents).map(([name, a]) =>
-      `<tr><td>${name}</td><td class="n">${a.calls}</td><td class="n">${fmt(a.tin)}</td><td class="n">${fmt(a.tout)}</td><td class="n">${money(a.cost)}</td><td class="n">${Math.round(a.ms / a.calls)}</td></tr>`
-    ).join('');
-  }
-
-  function reset() {
-    seen = 0; latencySum = 0; latencyN = 0;
-    Object.assign(totals, { calls: 0, tin: 0, tout: 0, cost: 0 });
-    for (const k in agents) delete agents[k];
-    q('#log').innerHTML = ''; on(null); render();
-  }
-
-  function handle(ev) {
-    if (ev.event === 'start') {
-      const keep = seen; reset(); seen = keep;
-      log(time(ev.ts) + '  $ python ' + (ev.script || 'app'));
+  const side = (id, which, at = 0.5) => {
+    const f = $('#flow').getBoundingClientRect(), r = $('#d-' + id).getBoundingClientRect();
+    return { x: (which === 'left' ? r.left : r.right) - f.left, y: r.top - f.top + r.height * at };
+  };
+  const down = (p, q) => {
+    const m = (p.y + q.y) / 2;
+    return `C${p.x},${m} ${q.x},${m} ${q.x},${q.y}`;
+  };
+  // Each agent's top edge: the supervisor's handoff lands on the inner side, the model cable on the outer side.
+  const LAND = {
+    catalog_agent:   { hand: 0.62, api: 0.28 },
+    invoice_agent:   { hand: 0.35, api: 0.72 },
+    knowledge_agent: { hand: 0.38, api: 0.72 },
+  };
+  function cablePath(a, b) {
+    if (a === 'api' && b === 'supervisor') {           // model <-> supervisor: straight down
+      const p = anchor('api', 'bottom'), q = anchor('supervisor', 'top');
+      return `M${p.x},${p.y} ${down(p, q)}`;
     }
+    if (a === 'api') {                                   // model <-> agent: swings around the supervisor
+      const goLeft = b === 'catalog_agent';
+      const p = side('api', goLeft ? 'left' : 'right', b === 'knowledge_agent' ? 0.3 : 0.7);
+      const s = side('supervisor', goLeft ? 'left' : 'right');
+      const gap = b === 'knowledge_agent' ? 34 : 18;
+      const w = { x: s.x + (goLeft ? -gap : gap), y: s.y };
+      const q = topAt(b, LAND[b].api);
+      return `M${p.x},${p.y} C${w.x},${p.y} ${w.x},${p.y} ${w.x},${w.y} ${down(w, q)}`;
+    }
+    if (a === 'supervisor') {                            // handoff: supervisor down to the agent
+      const p = anchor('supervisor', 'bottom'), q = topAt(b, LAND[b].hand);
+      return `M${p.x},${p.y} ${down(p, q)}`;
+    }
+    const p = anchor(a, 'bottom'), q = anchor(b, 'top');  // agent -> database or Wikipedia
+    return `M${p.x},${p.y} ${down(p, q)}`;
+  }
+  const links = [];
+  AGENTS.forEach(a => links.push(['api', a]));
+  AGENTS.slice(1).forEach(a => links.push(['supervisor', a]));
+  ['catalog_agent', 'invoice_agent'].forEach(a => links.push([a, 'db']));
+  links.push(['knowledge_agent', 'wiki']);
+  function drawCables() {
+    svg.innerHTML = '';
+    for (const [a, b] of links) {
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', cablePath(a, b));
+      path.setAttribute('class', 'cable');
+      path.id = 'c-' + key(a, b).replace('|', '--');
+      svg.appendChild(path);
+      cables[key(a, b)] = { path, from: a };
+    }
+  }
+
+  // Glowing dots that travel along a cable, from `src` to the other end.
+  function travel(a, b, src, color) {
+    const c = cables[key(a, b)];
+    if (!c) return;
+    c.path.classList.add('hot'); c.path.style.stroke = color;
+    setTimeout(() => { c.path.classList.remove('hot'); c.path.style.stroke = ''; }, 1100);
+    if (reduceMotion) return;
+    const forward = c.from === src;
+    for (let i = 0; i < 3; i++) {
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('r', i === 0 ? 3.6 : 2.4);
+      dot.setAttribute('fill', color);
+      dot.style.filter = `drop-shadow(0 0 4px ${color})`;
+      dot.style.opacity = '0';  // hidden until it starts moving, so it never flashes at the corner
+      const motion = document.createElementNS('http://www.w3.org/2000/svg', 'animateMotion');
+      motion.setAttribute('dur', '0.85s');
+      motion.setAttribute('begin', 'indefinite');
+      motion.setAttribute('fill', 'freeze');
+      motion.setAttribute('keyPoints', forward ? '0;1' : '1;0');
+      motion.setAttribute('keyTimes', '0;1');
+      motion.setAttribute('calcMode', 'spline');
+      motion.setAttribute('keySplines', '.4 0 .2 1');
+      const mpath = document.createElementNS('http://www.w3.org/2000/svg', 'mpath');
+      mpath.setAttributeNS('http://www.w3.org/1999/xlink', 'href', '#' + c.path.id);
+      mpath.setAttribute('href', '#' + c.path.id);
+      motion.appendChild(mpath); dot.appendChild(motion); svg.appendChild(dot);
+      setTimeout(() => { motion.beginElement(); dot.style.opacity = '1'; }, i * 90);
+      setTimeout(() => dot.remove(), 1200 + i * 90);
+    }
+  }
+
+  // ---- devices ----------------------------------------------------------------
+  let idle;
+  function light(ids, colorVar, caption, busy) {
+    document.querySelectorAll('.dev').forEach(d => d.classList.remove('on', 'busy'));
+    ids.forEach(id => {
+      const d = $('#d-' + id); if (!d) return;
+      d.style.setProperty('--c', `var(--${colorVar})`);
+      d.classList.add('on'); if (busy && id === busy) d.classList.add('busy');
+    });
+    if (caption) $('#caption').innerHTML = caption;
+    $('#live').classList.add('busy'); $('#live-text').textContent = 'working';
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      document.querySelectorAll('.dev').forEach(d => d.classList.remove('busy'));
+      $('#live').classList.remove('busy'); $('#live-text').textContent = 'idle';
+    }, 2200);
+  }
+  const agent = (n) => AGENTS.includes(n) ? n : 'supervisor';
+  const name = (n) => LABEL[agent(n)];
+
+  // ---- readouts, meters, timeline, log ------------------------------------------
+  let totals, perAgent, calls;
+  function reset() {
+    totals = { calls: 0, tokens: 0, cost: 0, ms: 0 };
+    perAgent = Object.fromEntries(AGENTS.map(a => [a, { calls: 0, tokens: 0 }]));
+    calls = [];
+    $('#log').innerHTML = '';
+    $('#caption').innerHTML = '<em>Ask a question to see it travel through the system.</em>';
+    render();
+  }
+  const k = (n) => n >= 10000 ? (n / 1000).toFixed(0) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+  function render() {
+    $('#r-calls').textContent = totals.calls;
+    $('#r-tokens').textContent = k(totals.tokens);
+    $('#r-cost').textContent = '$' + totals.cost.toFixed(4);
+    $('#r-lat').textContent = totals.calls ? (totals.ms / totals.calls / 1000).toFixed(1) + ' s' : '–';
+    const max = Math.max(1, ...AGENTS.map(a => perAgent[a].tokens));
+    $('#meters').innerHTML = AGENTS.map(a => `
+      <div class="meter"><span>${LABEL[a]}</span>
+        <div class="bar"><span style="width:${(perAgent[a].tokens / max * 100).toFixed(1)}%"></span></div>
+        <span class="n">${perAgent[a].calls ? k(perAgent[a].tokens) + ' · ' + perAgent[a].calls : '–'}</span></div>`).join('');
+    const recent = calls.slice(-7);
+    const longest = Math.max(1, ...recent.map(c => c.ms));
+    $('#timeline').innerHTML = recent.length ? recent.map(c => `
+      <div class="tick"><span class="who">${LABEL[c.agent]}</span>
+        <div class="span ${c.tool ? 'tool' : ''}" style="width:${Math.max(4, c.ms / longest * 100).toFixed(1)}%"><i>${(c.ms / 1000).toFixed(1)}s</i></div></div>`).join('')
+      : '<div class="empty">No calls yet.</div>';
+  }
+  const clock = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  function log(text, cls) {
+    const l = $('#log'), line = document.createElement('div');
+    line.textContent = text; if (cls) line.className = cls; l.appendChild(line);
+    while (l.children.length > 300) l.firstChild.remove();
+    l.scrollTop = l.scrollHeight;
+  }
+
+  // ---- events ---------------------------------------------------------------------
+  function handle(ev) {
+    if (ev.event === 'start') { reset(); log(clock(ev.ts) + '  new conversation'); return; }
     if (ev.event === 'request') {
-      q('#app-agent').textContent = ev.agent + ' is asking the model';
-      q('#api-model').textContent = ev.model;
-      on('#n-app'); travel(1, ev.agent + ' → ' + ev.model, 'up', false);
-      setTimeout(() => on('#n-api'), 900);
-      log(time(ev.ts) + '  → ' + ev.agent.padEnd(14) + ' model=' + ev.model + '  messages=' + ev.messages);
+      const a = agent(ev.agent);
+      $('#api-sub').textContent = ev.model;
+      light([a, 'api'], 'model', `<b>${name(a)}</b> asks the model <em>(${ev.messages} messages)</em>`, 'api');
+      travel('api', a, a, COLOR.model);
+      log(`${clock(ev.ts)}  ${name(a).padEnd(10)} → model   ${ev.messages} messages`, 'model');
     }
     if (ev.event === 'response') {
-      const ok = ev.status < 400;
+      const a = agent(ev.agent), ok = ev.status < 400;
+      const all = ev.tool_calls || [];
+      const hand = all.filter(c => c.startsWith('transfer_')).map(c => LABEL[agent(c.replace('transfer_back_to_', '').replace('transfer_to_', ''))]);
+      const tools = all.filter(c => !c.startsWith('transfer_'));
+      const decision = hand.length ? 'hands off to ' + hand.join(' and ') : tools.length ? 'wants ' + tools.join(', ') : 'answers';
       if (ok) {
-        totals.calls++; totals.tin += ev.tokens_in; totals.tout += ev.tokens_out; totals.cost += ev.cost;
-        latencySum += ev.latency_ms; latencyN++;
-        const a = agents[ev.agent] ||= { calls: 0, tin: 0, tout: 0, cost: 0, ms: 0 };
-        a.calls++; a.tin += ev.tokens_in; a.tout += ev.tokens_out; a.cost += ev.cost; a.ms += ev.latency_ms;
+        const tokens = (ev.tokens_in || 0) + (ev.tokens_out || 0);
+        totals.calls++; totals.tokens += tokens; totals.cost += ev.cost || 0; totals.ms += ev.latency_ms || 0;
+        perAgent[a].calls++; perAgent[a].tokens += tokens;
+        calls.push({ agent: a, ms: ev.latency_ms || 0, tool: all.length > 0 });
         render();
       }
-      const handoff = (ev.tool_calls || []).find(t => t.startsWith('transfer_'));
-      const decision = handoff
-        ? 'hands off: ' + handoff.replace('transfer_back_to_', '→ ').replace('transfer_to_', '→ ')
-        : ev.decision === 'tool' ? 'wants tool: ' + ev.tool_calls.join(', ') : 'final answer';
-      const label = ok ? ev.status + '  ' + decision : ev.status + '  error';
-      setTimeout(() => { travel(1, label, 'down', true); setTimeout(() => on('#n-app'), 900); }, 200);
-      log(time(ev.ts) + '  ← ' + (ok
-        ? ev.status + '  ' + decision + '  tokens ' + ev.tokens_in + '/' + ev.tokens_out + '  ' + ev.latency_ms + 'ms  ' + money(ev.cost)
-        : ev.status + '  ' + (ev.error || 'error')), ok ? 'ok' : 'err');
+      light([a, 'api'], ok ? 'model' : 'err', ok ? `<b>${name(a)}</b> ${decision} <em>${(ev.latency_ms / 1000).toFixed(1)} s</em>` : `<b>${name(a)}</b> got an error`, a);
+      travel('api', a, 'api', ok ? COLOR.model : '#E5736B');
+      log(`${clock(ev.ts)}  ${name(a).padEnd(10)} ← model   ${ok ? decision + '  ' + (ev.tokens_in || 0) + '/' + (ev.tokens_out || 0) + ' tok' : ev.error || 'error'}`, ok ? 'model' : 'err');
     }
     if (ev.event === 'handoff') {
-      q('#app-agent').textContent = ev.from + ' → ' + ev.to;
-      on('#n-app');
-      log(time(ev.ts) + '  ⇄ handoff ' + ev.from + ' → ' + ev.to, 'hand');
+      const from = agent(ev.from), to = agent(ev.to);
+      light([from, to], 'hand', `<b>${name(from)}</b> hands the question to <b>${name(to)}</b>`, to);
+      travel(from, to, from, COLOR.hand);
+      log(`${clock(ev.ts)}  ${name(from).padEnd(10)} ⇄ ${name(to)}`, 'hand');
     }
     if (ev.event === 'tool_start') {
-      q('#db-tool').textContent = ev.tool + '(' + ev.args.replace(/^\{|\}$/g, '') + ')';
-      on('#n-app'); travel(2, ev.tool, 'down', false);
-      setTimeout(() => on('#n-db'), 900);
-      log(time(ev.ts) + '  ⇣ ' + ev.tool + ' ' + ev.args, 'db');
+      const a = agent(ev.agent), wiki = WIKI_TOOLS.includes(ev.tool), src = wiki ? 'wiki' : 'db';
+      $(wiki ? '#wiki-sub' : '#db-sub').textContent = ev.tool;
+      light([a, src], wiki ? 'wiki' : 'db', `<b>${name(a)}</b> runs <b>${ev.tool}</b>`, src);
+      travel(a, src, a, wiki ? COLOR.wiki : COLOR.db);
+      log(`${clock(ev.ts)}  ${name(a).padEnd(10)} ⇣ ${ev.tool} ${ev.args}`, wiki ? 'wiki' : 'db');
+    }
+    if (ev.event === 'verify') {
+      // Verification happens before anything reaches the model, so explain the pause.
+      if (ev.status === 'checking') {
+        light(['db'], 'db', '<b>Verification</b> looks the customer up in the Chinook database. The details never go to the model.', 'db');
+        log(`${clock(ev.ts)}  🔒 checking identity in the database, not sent to the model`, 'verify');
+      } else {
+        document.querySelectorAll('.dev').forEach(d => d.classList.remove('on', 'busy'));
+        const retry = ev.status === 'retry';
+        $('#caption').innerHTML = retry
+          ? '<b>No match</b> for those details. Still paused: nothing goes to the model until the customer is verified.'
+          : '<b>Paused</b> for verification. Nothing goes to the model until the customer is verified.';
+        $('#live-text').textContent = 'paused';
+        log(`${clock(ev.ts)}  ⏸ ${retry ? 'no match, waiting for another try' : 'waiting for identity, nothing sent to the model yet'}`, 'verify');
+      }
+      return;
     }
     if (ev.event === 'tool_end') {
-      const rows = ev.rows === null || ev.rows === undefined ? 'done' : ev.rows + ' rows';
-      setTimeout(() => { travel(2, rows, 'up', true); setTimeout(() => on('#n-app'), 900); }, 200);
-      log(time(ev.ts) + '  ⇡ ' + ev.tool + '  ' + rows + '  ' + ev.latency_ms + 'ms', 'db');
+      const a = agent(ev.agent), wiki = WIKI_TOOLS.includes(ev.tool), src = wiki ? 'wiki' : 'db';
+      const n = ev.rows ?? 'done', unit = wiki ? 'passages' : 'rows';
+      light([src, a], wiki ? 'wiki' : 'db', `<b>${ev.tool}</b> returns ${n} ${unit} <em>${ev.latency_ms} ms</em>`, a);
+      travel(a, src, src, wiki ? COLOR.wiki : COLOR.db);
+      log(`${clock(ev.ts)}  ${name(a).padEnd(10)} ⇡ ${n} ${unit}  ${ev.latency_ms} ms`, wiki ? 'wiki' : 'db');
     }
   }
 
+  // ---- polling: replay events one by one so each step can be seen --------------
+  let seen = 0;
   const queue = [];
   function play() {
-    if (queue.length > 30) { while (queue.length) handle(queue.shift()); }
+    if (queue.length > 40) { while (queue.length) handle(queue.shift()); }
     else if (queue.length) handle(queue.shift());
-    setTimeout(play, queue.length ? 700 : 150);
+    setTimeout(play, queue.length ? 620 : 150);
   }
-
   async function poll() {
     try {
-      const r = await fetch('trace.jsonl?' + Date.now(), { cache: 'no-store' });
-      const lines = (await r.text()).trim().split('\n').filter(Boolean);
-      if (lines.length < seen) { queue.length = 0; reset(); }
-      for (const line of lines.slice(seen)) queue.push(JSON.parse(line));
-      seen = lines.length;
-    } catch (e) { /* file not there yet */ }
-    setTimeout(poll, 250);
+      const sep = TRACE.includes('?') ? '&' : '?';
+      const r = await fetch(TRACE + sep + 't=' + Date.now(), { cache: 'no-store' });
+      if (r.ok) {
+        const lines = (await r.text()).trim().split('\n').filter(Boolean);
+        if (lines.length < seen) { queue.length = 0; seen = 0; reset(); }
+        for (const line of lines.slice(seen)) queue.push(JSON.parse(line));
+        seen = lines.length;
+      }
+    } catch (e) { /* trace file not created yet */ }
+    setTimeout(poll, 300);
   }
-  render();
-  poll();
-  play();
+  reset();
+  // When embedded in the app, tell the page our height so the frame always fits exactly.
+  if (window.parent !== window) {
+    new ResizeObserver(() => window.parent.postMessage({ type: 'console-height', height: document.documentElement.scrollHeight }, '*'))
+      .observe(document.body);
+  }
+  window.addEventListener('resize', drawCables);
+  document.fonts && document.fonts.ready.then(drawCables);
+  requestAnimationFrame(() => { drawCables(); poll(); play(); });
 </script>
+</html>

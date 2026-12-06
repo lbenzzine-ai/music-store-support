@@ -18,6 +18,7 @@ Usage:
 import json
 import sys
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -64,6 +65,7 @@ class CallTracker(BaseCallbackHandler):
         if reset:
             self.path.write_text("")
         self._starts: dict[UUID, tuple[float, str, str]] = {}
+        self.events: deque = deque(maxlen=200)
         self.session = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost": 0.0, "seconds": 0.0}
         self._turn = dict(self.session)
         self.turn_tools: list[str] = []
@@ -73,8 +75,15 @@ class CallTracker(BaseCallbackHandler):
     # ---- helpers -------------------------------------------------------
     def _write(self, event: dict) -> None:
         event["ts"] = round(time.time(), 3)
+        self.events.append(event)  # recent events, for the UI panel
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(event, default=str) + "\n")
+
+    def verification(self, status: str) -> None:
+        """Record a verification step: "waiting" (paused for identity details), "checking"
+        (looking the customer up in the database) or "retry" (not found). The identity
+        details themselves are never written."""
+        self._write({"event": "verify", "status": status})
 
     def new_turn(self) -> None:
         """Call before each user message so turn_summary() covers just that turn."""
@@ -136,18 +145,20 @@ class CallTracker(BaseCallbackHandler):
                 self.turn_agents.append(target)
             return
         args = {k: v for k, v in (inputs or {}).items() if k != "state"}
-        self._starts[run_id] = (time.perf_counter(), name, "")
+        agent = _agent_from_metadata(metadata or {}, self.default_agent)
+        self._starts[run_id] = (time.perf_counter(), name, agent)
         self.turn_tools.append(f"{name}({json.dumps(args, default=str)[:60]})")
-        self._write({"event": "tool_start", "tool": name, "args": json.dumps(args, default=str)[:80]})
+        self._write({"event": "tool_start", "agent": agent, "tool": name, "args": json.dumps(args, default=str)[:80]})
 
     def on_tool_end(self, output, *, run_id: UUID, **kwargs: Any) -> None:
         if run_id not in self._starts:
             return  # a handoff, already recorded
-        started, name, _ = self._starts.pop(run_id)
+        started, name, agent = self._starts.pop(run_id)
         content = getattr(output, "content", output)
         count = None
         try:
             count = json.loads(content).get("count")
         except (TypeError, ValueError, AttributeError):
             pass
-        self._write({"event": "tool_end", "tool": name, "rows": count, "latency_ms": round((time.perf_counter() - started) * 1000)})
+        self._write({"event": "tool_end", "agent": agent, "tool": name, "rows": count,
+                     "latency_ms": round((time.perf_counter() - started) * 1000)})

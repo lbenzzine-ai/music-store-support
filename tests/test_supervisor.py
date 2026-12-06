@@ -185,3 +185,66 @@ def test_background_question_skips_the_supervisor_model(tmp_path):
     finally:
         set_index(None)
     assert result["messages"][-1].content.endswith("(https://en.wikipedia.org/wiki/Led_Zeppelin)")
+
+
+# ---- ambiguous "track N" ------------------------------------------------------
+
+from music_support.agents.supervisor import ambiguous_track_question  # noqa: E402
+
+SONG_LIST = AIMessage(content="Here are some songs by Ozzy Osbourne:\n1. **Paranoid** – Speak of the Devil\n2. **Crazy Train** – Tribute\n3. Mr. Crowley – Tribute")
+
+
+def conversation(*turns):
+    return {"messages": list(turns)}
+
+
+def test_track_number_after_a_list_is_ambiguous():
+    question = ambiguous_track_question(conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track 1")))
+    assert "track ID 1" in question and "1st song" in question and "Paranoid" in question
+    assert "**" not in question.split("(")[1]  # the song name is shown without markdown
+
+
+def test_track_id_or_no_matching_list_item_is_not_ambiguous():
+    assert ambiguous_track_question(conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track ID 1"))) is None
+    assert ambiguous_track_question(conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track 7"))) is None
+    assert ambiguous_track_question(conversation(HumanMessage("Tell me about track 1"))) is None
+    no_list = AIMessage(content="Your last invoice was #382 on 2025-08-07 for $8.91.")
+    assert ambiguous_track_question(conversation(HumanMessage("Last invoice?"), no_list, HumanMessage("Tell me about track 2"))) is None
+
+
+def test_ambiguous_track_gets_a_question_without_any_model_call():
+    # No scripted replies anywhere: any model call would fail the test.
+    empty = ScriptedModel(responses=[])
+    graph = build_supervisor(llm=empty, catalog_llm=empty, invoice_llm=empty, knowledge_llm=empty)
+    tracker = CallTracker(default_agent="supervisor")
+    state = conversation(HumanMessage("What songs do you have by Ozzy Osbourne?"), SONG_LIST, HumanMessage("Tell me about track 2"))
+    result = graph.invoke(state, {"callbacks": [tracker]})
+    reply = result["messages"][-1].content
+    assert "track ID 2" in reply and "Crazy Train" in reply
+    assert tracker.session["calls"] == 0
+
+
+def test_store_items_never_take_the_background_shortcut():
+    # "Tell me about track ID 1" once went to the knowledge agent, which wrote about another song.
+    for question in ["Tell me about track ID 1", "Tell me about track 1", "Tell me about album 5",
+                     "Tell me about the song Paranoid"]:
+        assert pick_route(question) == "supervisor_team", question
+    for question in ["Tell me about Miles Davis", "Who recorded the song Paranoid according to Wikipedia?"]:
+        assert pick_route(question) == "knowledge_agent", question
+
+
+def test_popularity_lookup_runs_even_if_the_model_would_only_offer_to_look(tmp_path):
+    # The catalog model is scripted to answer without calling any tool, as it did in the
+    # real routing check ("Would you like me to…?"). The lookup must still happen.
+    result, _, tools, events = run(
+        tmp_path,
+        "What are your best-selling jazz albums?",
+        supervisor=[],
+        catalog=[answer("By purchases, the top jazz album is Warner 25 Anos.")],
+    )
+    assert "get_best_selling_albums" in tools
+    lookup = next(e for e in events if e["event"] == "tool_start")
+    assert lookup["agent"] == "catalog_agent"  # shown on the Catalog -> database cable
+    looked_up = [m for m in result["messages"] if getattr(m, "tool_calls", None)]
+    assert not looked_up  # the lookup messages are not left in the conversation
+    assert result["messages"][-1].content.startswith("By purchases")
