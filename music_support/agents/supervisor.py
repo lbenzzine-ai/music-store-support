@@ -8,16 +8,19 @@ The graph's state is SupportState, so customer_id and is_verified flow through
 to the invoice agent's tools unchanged. The supervisor never reads or sets them.
 """
 
+import json
 import logging
 import re
+import uuid
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.graph import START, StateGraph
 from langgraph_supervisor import create_supervisor
 
 from music_support.agents.catalog_agent import build_catalog_agent
 from music_support.agents.invoice_agent import build_invoice_agent
 from music_support.agents.knowledge_agent import build_knowledge_agent
+from music_support.tools.catalog import get_best_selling_albums
 from music_support.config import get_llm
 from music_support.state import SupportState
 
@@ -146,8 +149,19 @@ def is_popularity_only(text: str) -> bool:
     return bool(POPULARITY.search(text)) and not _has_account_part(text) and not BACKGROUND.search(text)
 
 
+# A store item: "track ID 1", "album 5", "the song Paranoid". "Tell me about track ID 1"
+# is a catalog lookup, not background (it once went to the knowledge agent, which wrote
+# about a different song). Only an explicit "Wikipedia" keeps such a question here.
+CATALOG_ITEM = re.compile(r"\b(?:tracks?|albums?|songs?|playlists?)\b", re.IGNORECASE)
+ITEM_NUMBER = re.compile(r"\b(?:tracks?|albums?|songs?)\s*(?:id|#|no\.?|number)?\s*\d+|\bid\s*\d+", re.IGNORECASE)
+
+
 def is_background_only(text: str) -> bool:
     """A plain background question (history, members, origins) with no account or store part."""
+    if ITEM_NUMBER.search(text):
+        return False
+    if CATALOG_ITEM.search(text) and "wikipedia" not in text.lower():
+        return False
     return (
         bool(BACKGROUND.search(text))
         and not _has_account_part(text)
@@ -164,6 +178,95 @@ def pick_route(text: str) -> str:
     return "supervisor_team"
 
 
+# "track 1" / "song #2" / "track number 3", but not "track ID 1"
+TRACK_NUMBER = re.compile(r"\b(?:track|song)\s*(?:#|no\.?|number)?\s*(\d{1,4})\b", re.IGNORECASE)
+ID_WORD = re.compile(r"\b(?:id|trackid)\b", re.IGNORECASE)
+LIST_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s+(.+)$", re.MULTILINE)
+
+
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def ambiguous_track_question(state: dict) -> str | None:
+    """If "track N" could mean track ID N or the Nth item of the previous answer's list,
+    return the question to ask instead of guessing; otherwise None.
+
+    This is decided in code rather than left to the prompt: with the rule only in the
+    prompt, the model still read "track 1" as track ID 1 (docs/grounding-check.md).
+    """
+    messages = state.get("messages", [])
+    latest = next((i for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), None)
+    if latest is None:
+        return None
+    text = str(messages[latest].content)
+    match = TRACK_NUMBER.search(text)
+    if not match or ID_WORD.search(text):
+        return None
+    previous = next((m for m in reversed(messages[:latest]) if isinstance(m, AIMessage) and m.content), None)
+    if previous is None:
+        return None
+    items = LIST_ITEM.findall(str(previous.content))
+    n = int(match.group(1))
+    if not 1 <= n <= len(items):
+        return None  # no list item with that number, so it can only be the ID
+    item = re.sub(r"[*_`]", "", items[n - 1]).strip()
+    item = item if len(item) <= 80 else item[:79] + "…"
+    return (f"Just to check: do you mean **track ID {n}** in the store's catalog, "
+            f"or **the {_ordinal(n)} song in my last answer** ({item})?")
+
+
+def clarify_node(state: dict) -> dict:
+    return {"messages": [AIMessage(content=ambiguous_track_question(state))]}
+
+
+def route(state: dict) -> str:
+    if ambiguous_track_question(state):
+        return "clarify"
+    return pick_route(_latest_customer_text(state))
+
+
+TOP_N = re.compile(r"\b(?:top|best)\s+(\d{1,2})\b", re.IGNORECASE)
+
+
+def best_seller_args(text: str) -> dict:
+    """Arguments for get_best_selling_albums from a popularity question:
+    a genre if the question names one ("best-selling jazz albums") and "top N"."""
+    from music_support.db import run_query
+
+    args: dict = {"limit": 5}
+    count = TOP_N.search(text)
+    if count:
+        args["limit"] = max(1, min(int(count.group(1)), 25))
+    lowered = text.lower()
+    genres = sorted((row["Name"] for row in run_query("SELECT Name FROM Genre")), key=len, reverse=True)
+    for genre in genres:
+        if re.search(rf"\b{re.escape(genre.lower())}\b", lowered):
+            args["genre"] = genre
+            break
+    return args
+
+
+def make_popularity_node(catalog_agent):
+    """Popularity questions: run the best-sellers lookup in code, then let the catalog agent
+    write the answer from it. Left to the model, it sometimes offered to look ("Would you
+    like me to…?") instead of looking (docs/routing-check.md, Dec 6)."""
+
+    def popularity(state: dict, config) -> dict:
+        args = best_seller_args(_latest_customer_text(state))
+        call_id = f"call_bestsellers_{uuid.uuid4().hex[:8]}"
+        result = get_best_selling_albums.invoke(args, config=config)
+        looked_up = [
+            AIMessage(content="", tool_calls=[{"name": "get_best_selling_albums", "args": args, "id": call_id}]),
+            ToolMessage(content=json.dumps(result), tool_call_id=call_id, name="get_best_selling_albums"),
+        ]
+        answer = catalog_agent.invoke({**state, "messages": list(state["messages"]) + looked_up}, config=config)
+        return {"messages": [answer["messages"][-1]]}
+
+    return popularity
+
+
 def _latest_customer_text(state: dict) -> str:
     for message in reversed(state.get("messages", [])):
         if isinstance(message, HumanMessage):
@@ -174,7 +277,9 @@ def _latest_customer_text(state: dict) -> str:
 def build_supervisor(llm=None, catalog_llm=None, invoice_llm=None, knowledge_llm=None, checkpointer=None):
     """Build and compile the routing graph:
 
-        START -> popularity only?  -> catalog_agent      (pattern match)
+        START -> ambiguous "track N"? -> clarify      (asks which one; no model call)
+                 popularity only?  -> catalog_agent      (pattern match; best-sellers
+                                      looked up in code, the agent writes the answer)
                  background only?  -> knowledge_agent    (pattern match)
                  otherwise         -> supervisor_team    (LLM supervisor +
                                       catalog, invoice and knowledge agents)
@@ -197,11 +302,10 @@ def build_supervisor(llm=None, catalog_llm=None, invoice_llm=None, knowledge_llm
 
     router = StateGraph(SupportState)
     router.add_node("supervisor_team", team)
-    router.add_node("catalog_agent", build_catalog_agent(catalog_llm or llm))
+    router.add_node("catalog_agent", make_popularity_node(build_catalog_agent(catalog_llm or llm)))
     router.add_node("knowledge_agent", build_knowledge_agent(knowledge_llm or llm))
+    router.add_node("clarify", clarify_node)
     router.add_conditional_edges(
-        START,
-        lambda state: pick_route(_latest_customer_text(state)),
-        ["catalog_agent", "knowledge_agent", "supervisor_team"],
+        START, route, ["clarify", "catalog_agent", "knowledge_agent", "supervisor_team"],
     )
     return router.compile(checkpointer=checkpointer)
