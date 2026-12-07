@@ -40,9 +40,7 @@ def test_catalog_agent_runs_real_tool():
 
 
 def test_invoice_agent_gets_customer_id_from_state():
-    llm = ScriptedModel(
-        responses=[tool_call("get_invoices", {}), AIMessage(content="Your latest invoice is $8.91.")]
-    )
+    llm = ScriptedModel(responses=[tool_call("get_invoices", {}), AIMessage(content="Your latest invoice is $8.91.")])
     result = build_invoice_agent(llm).invoke(
         {"messages": [HumanMessage("My last invoice?")], "customer_id": 1, "is_verified": True}
     )
@@ -51,9 +49,7 @@ def test_invoice_agent_gets_customer_id_from_state():
 
 
 def test_invoice_agent_refuses_when_not_verified():
-    llm = ScriptedModel(
-        responses=[tool_call("get_invoices", {}), AIMessage(content="Please verify first.")]
-    )
+    llm = ScriptedModel(responses=[tool_call("get_invoices", {}), AIMessage(content="Please verify first.")])
     result = build_invoice_agent(llm).invoke(
         {"messages": [HumanMessage("My last invoice?")], "customer_id": None, "is_verified": False}
     )

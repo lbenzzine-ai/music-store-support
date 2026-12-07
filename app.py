@@ -10,8 +10,8 @@ this file is only the interface.
 """
 
 import html
+import os
 from datetime import datetime
-
 from pathlib import Path
 
 import gradio as gr
@@ -22,42 +22,67 @@ from music_support.config import require_api_key
 # Sample questions for the sidebar, grouped by what they show off. The two extras
 # (best-sellers and artist knowledge) carry the same colour as their part of the console.
 EXAMPLE_GROUPS = [
-    ("Try asking", "", "", [
-        "What albums do you have by AC/DC?",
-        "Which songs by Miles Davis do you have?",
-        "Do you have the song Enter Sandman?",
-        "Recommend some blues songs",
-        "What was my last invoice?",
-        "Recommend some jazz, and who is my support rep?",
-    ]),
-    ("Artist knowledge", "Extra: answers from Wikipedia pages, with the source", "wiki", [
-        "Where are Iron Maiden from?",
-        "Who were the members of Led Zeppelin?",
-        "What is Queen known for?",
-        "Tell me about Miles Davis",
-        "Tell me about Black Sabbath",
-        "Who recorded the song Paranoid according to Wikipedia?",
-        "Tell me about AC/DC, and which of their albums do you sell?",
-        "Tell me about the band Arctic Monkeys",
-    ]),
-    ("Best-sellers", "Extra: ranked from the store's real sales", "db", [
-        "What's the most listened to album?",
-        "What are the best-selling rock albums?",
-        "What are the best-selling metal albums?",
-        "Top 5 best-selling jazz albums",
-    ]),
-    ("Your account", "Only after you're verified", "acct", [
-        "Who is my support rep?",
-        "How many invoices do I have?",
-        "What tracks were on my last invoice?",
-        "What's the most expensive track I've bought?",
-    ]),
-    ("Memory", "Tell it your taste, then ask for picks", "mem", [
-        "I love blues and Led Zeppelin",
-        "I'm a big fan of heavy metal and Iron Maiden",
-        "Recommend something",
-        "What music do you know I like?",
-    ]),
+    (
+        "Try asking",
+        "",
+        "",
+        [
+            "What albums do you have by AC/DC?",
+            "Which songs by Miles Davis do you have?",
+            "Do you have the song Enter Sandman?",
+            "Recommend some blues songs",
+            "What was my last invoice?",
+            "Recommend some jazz, and who is my support rep?",
+        ],
+    ),
+    (
+        "Artist knowledge",
+        "Extra: answers from Wikipedia pages, with the source",
+        "wiki",
+        [
+            "Where are Iron Maiden from?",
+            "Who were the members of Led Zeppelin?",
+            "What is Queen known for?",
+            "Tell me about Miles Davis",
+            "Tell me about Black Sabbath",
+            "Who recorded the song Paranoid according to Wikipedia?",
+            "Tell me about AC/DC, and which of their albums do you sell?",
+            "Tell me about the band Arctic Monkeys",
+        ],
+    ),
+    (
+        "Best-sellers",
+        "Extra: ranked from the store's real sales",
+        "db",
+        [
+            "What's the most listened to album?",
+            "What are the best-selling rock albums?",
+            "What are the best-selling metal albums?",
+            "Top 5 best-selling jazz albums",
+        ],
+    ),
+    (
+        "Your account",
+        "Only after you're verified",
+        "acct",
+        [
+            "Who is my support rep?",
+            "How many invoices do I have?",
+            "What tracks were on my last invoice?",
+            "What's the most expensive track I've bought?",
+        ],
+    ),
+    (
+        "Memory",
+        "Tell it your taste, then ask for picks",
+        "mem",
+        [
+            "I love blues and Led Zeppelin",
+            "I'm a big fan of heavy metal and Iron Maiden",
+            "Recommend something",
+            "What music do you know I like?",
+        ],
+    ),
 ]
 EXAMPLES = [q for _, _, _, questions in EXAMPLE_GROUPS for q in questions]
 
@@ -492,10 +517,16 @@ def turn_html(turn: Turn | None) -> str:
     if not turn:
         return '<div class="turn">Each answer is summarised here: which agents worked on it, what they looked up and what it cost.</div>'
     if turn.awaiting_verification and not turn.agents:
-        return '<div class="turn">Waiting for identity details. Nothing is sent to the model until you are verified.</div>'
-    agents = ", ".join(f'<span class="agent">{AGENT_NAMES.get(a, a)}</span>' for a in turn.agents) or "the supervisor alone"
+        return (
+            '<div class="turn">Waiting for identity details. Nothing is sent to the model until you are verified.</div>'
+        )
+    agents = (
+        ", ".join(f'<span class="agent">{AGENT_NAMES.get(a, a)}</span>' for a in turn.agents) or "the supervisor alone"
+    )
     tools = " ".join(f"<code>{html.escape(t.split('(')[0])}</code>" for t in turn.tools) or "no lookups"
-    remembered = f"<br>Remembered: <b>{html.escape(', '.join(turn.new_preferences))}</b>" if turn.new_preferences else ""
+    remembered = (
+        f"<br>Remembered: <b>{html.escape(', '.join(turn.new_preferences))}</b>" if turn.new_preferences else ""
+    )
     return f'<div class="turn">Last answer: {agents} using {tools}<br>{html.escape(turn.summary)}{remembered}</div>'
 
 
@@ -527,12 +558,31 @@ def events_table(events: list[dict]) -> list[list[str]]:
             rows.append([when, "Asks model", who, f"{e['model']}, {e['messages']} messages"])
         elif kind == "response":
             calls = e.get("tool_calls", [])
-            handoffs = [AGENT_NAMES.get(c.replace("transfer_back_to_", "").replace("transfer_to_", ""), c) for c in calls if c.startswith("transfer_")]
+            handoffs = [
+                AGENT_NAMES.get(c.replace("transfer_back_to_", "").replace("transfer_to_", ""), c)
+                for c in calls
+                if c.startswith("transfer_")
+            ]
             tools = [c for c in calls if not c.startswith("transfer_")]
-            decision = ("hands off to " + ", ".join(handoffs)) if handoffs else ("wants " + ", ".join(tools)) if tools else "answers"
-            rows.append([when, "Model replies", who, f"{decision}; {e.get('tokens_in', 0)} in, {e.get('tokens_out', 0)} out; {e.get('latency_ms', 0)} ms"])
+            decision = (
+                ("hands off to " + ", ".join(handoffs))
+                if handoffs
+                else ("wants " + ", ".join(tools))
+                if tools
+                else "answers"
+            )
+            rows.append(
+                [
+                    when,
+                    "Model replies",
+                    who,
+                    f"{decision}; {e.get('tokens_in', 0)} in, {e.get('tokens_out', 0)} out; {e.get('latency_ms', 0)} ms",
+                ]
+            )
         elif kind == "handoff":
-            rows.append([when, "Handoff", AGENT_NAMES.get(e["from"], e["from"]), f"to {AGENT_NAMES.get(e['to'], e['to'])}"])
+            rows.append(
+                [when, "Handoff", AGENT_NAMES.get(e["from"], e["from"]), f"to {AGENT_NAMES.get(e['to'], e['to'])}"]
+            )
         elif kind == "tool_start":
             rows.append([when, "Lookup", who, f"{e['tool']} {e.get('args', '')}"])
         elif kind == "tool_end":
@@ -555,7 +605,14 @@ def make_handlers(graph):
         session = session or new_session()
         message = (message or "").strip()
         if not message:
-            return "", history, session, status_html(session), turn_html(None), events_table(list(session.tracker.events))
+            return (
+                "",
+                history,
+                session,
+                status_html(session),
+                turn_html(None),
+                events_table(list(session.tracker.events)),
+            )
         shown = HIDDEN_IDENTITY if session.awaiting_verification else message
         try:
             turn = session.send(message)
@@ -569,7 +626,14 @@ def make_handlers(graph):
     def reset():
         """Returns: chat, session, status, turn summary, step table, console."""
         session = new_session()
-        return [{"role": "assistant", "content": INTRO}], session, status_html(session), turn_html(None), [], viewer_html(session)
+        return (
+            [{"role": "assistant", "content": INTRO}],
+            session,
+            status_html(session),
+            turn_html(None),
+            [],
+            viewer_html(session),
+        )
 
     return new_session, respond, reset
 
@@ -594,18 +658,22 @@ def build_ui(graph) -> gr.Blocks:
                         elem_classes="side-group",
                         value=f'<button type="button" class="side-h {tone}" data-group="{group}" aria-expanded="true">'
                         f'<i></i><span class="side-title">{title}</span><span class="chev" aria-hidden="true">›</span>'
-                        f"{note_html}</button>"
+                        f"{note_html}</button>",
                     )
                     prompts += [
-                        gr.Button(q, elem_classes=["prompt", tone, f"grp-{group}"] if tone else ["prompt", f"grp-{group}"],
-                                  size="sm", variant="secondary")
+                        gr.Button(
+                            q,
+                            elem_classes=["prompt", tone, f"grp-{group}"] if tone else ["prompt", f"grp-{group}"],
+                            size="sm",
+                            variant="secondary",
+                        )
                         for q in questions
                     ]
                 gr.HTML(
                     elem_classes="side-logins",
                     value='<div id="logins">Demo customers<br>'
                     "Luís: <code>1</code> or <code>luisg@embraer.com.br</code><br>"
-                    "François: <code>3</code> or <code>+1 (514) 721-4711</code></div>"
+                    "François: <code>3</code> or <code>+1 (514) 721-4711</code></div>",
                 )
             with gr.Column(scale=5, min_width=420, elem_id="main"):
                 with gr.Row(elem_id="topbar", equal_height=True):
@@ -644,7 +712,7 @@ def build_ui(graph) -> gr.Blocks:
 
         outputs = [box, chat, session, status, turn, events]
         box.submit(respond, [box, chat, session], outputs)
-        for button, question in zip(prompts, EXAMPLES):
+        for button, question in zip(prompts, EXAMPLES, strict=True):
             button.click(lambda h, s, q=question: respond(q, h, s), [chat, session], outputs)
         reset_outputs = [chat, session, status, turn, events, viewer]
         new.click(reset, None, reset_outputs)
@@ -656,13 +724,16 @@ def main() -> None:
     require_api_key()
     from music_support.graph import build_graph
 
+    # 127.0.0.1 keeps the app on this computer; the Docker image sets GRADIO_SERVER_NAME=0.0.0.0
+    # so the port can be published from the container.
+    host = os.getenv("GRADIO_SERVER_NAME", "127.0.0.1")
     build_ui(build_graph()).launch(
-        server_name="127.0.0.1",
-        server_port=7860,
+        server_name=host,
+        server_port=int(os.getenv("GRADIO_SERVER_PORT", "7860")),
         theme=THEME,
         css=CSS,
         head=HEAD,
-        inbrowser=True,
+        inbrowser=host == "127.0.0.1",
         allowed_paths=[str(TRACE_VIEWER_DIR)],  # lets the page load the console and this chat's trace
         favicon_path=str(LOGO_PATH),
     )

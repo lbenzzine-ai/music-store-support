@@ -30,7 +30,9 @@ def run(tmp_path, question, supervisor, catalog=None, invoice=None, verified=Tru
         config={"callbacks": [tracker]},
     )
     events = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text().splitlines()]
-    agents_ran = {m.name for m in result["messages"] if isinstance(m, AIMessage) and m.name in {"catalog_agent", "invoice_agent"}}
+    agents_ran = {
+        m.name for m in result["messages"] if isinstance(m, AIMessage) and m.name in {"catalog_agent", "invoice_agent"}
+    }
     tool_results = {e["tool"]: e["rows"] for e in events if e["event"] == "tool_end"}
     return result, agents_ran, tool_results, events
 
@@ -115,14 +117,24 @@ from music_support.agents.supervisor import is_popularity_only, pick_route  # no
 
 
 def test_popularity_only_questions_are_detected():
-    for q in ["What is the most listened to album?", "What are your best-selling jazz albums?",
-              "Top 5 albums?", "Which albums are most popular?", "What's the most played song here?"]:
+    for q in [
+        "What is the most listened to album?",
+        "What are your best-selling jazz albums?",
+        "Top 5 albums?",
+        "Which albums are most popular?",
+        "What's the most played song here?",
+    ]:
         assert is_popularity_only(q), q
 
 
 def test_mixed_or_other_questions_are_left_to_the_supervisor():
-    for q in ["What's the most expensive track I've bought?", "Most popular album, and who is my rep?",
-              "Tell me about the most popular band", "Recommend some jazz", "What albums do you have by Queen?"]:
+    for q in [
+        "What's the most expensive track I've bought?",
+        "Most popular album, and who is my rep?",
+        "Tell me about the most popular band",
+        "Recommend some jazz",
+        "What albums do you have by Queen?",
+    ]:
         assert not is_popularity_only(q), q
 
 
@@ -164,24 +176,37 @@ def test_routes_for_clear_cut_and_mixed_questions():
 
 
 def test_background_question_skips_the_supervisor_model(tmp_path):
-    from music_support.knowledge import set_index
+    from music_support.knowledge import Chunk, KnowledgeIndex, set_index
     from tests.test_knowledge import PAGES, fake_embed  # noqa: F401  (sample pages and embedder)
-    from music_support.knowledge import KnowledgeIndex, Chunk
 
-    chunks = [Chunk("Led Zeppelin", "Led Zeppelin", "https://en.wikipedia.org/wiki/Led_Zeppelin", "Introduction",
-                    "Led Zeppelin were an English rock band formed in London in 1968 by Jimmy Page, Robert Plant, John Paul Jones and John Bonham.")]
+    chunks = [
+        Chunk(
+            "Led Zeppelin",
+            "Led Zeppelin",
+            "https://en.wikipedia.org/wiki/Led_Zeppelin",
+            "Introduction",
+            "Led Zeppelin were an English rock band formed in London in 1968 by Jimmy Page, Robert Plant, "
+            "John Paul Jones and John Bonham.",
+        )
+    ]
     set_index(KnowledgeIndex.build(chunks, fake_embed, min_score=0.0))
     try:
         graph = build_supervisor(
             llm=ScriptedModel(responses=[]),  # the supervisor must not be called
             catalog_llm=ScriptedModel(responses=[]),
             invoice_llm=ScriptedModel(responses=[]),
-            knowledge_llm=ScriptedModel(responses=[
-                tool_call("search_music_knowledge", {"question": "Led Zeppelin members"}),
-                answer("Jimmy Page, Robert Plant, John Paul Jones and John Bonham.\nSource: Wikipedia, Led Zeppelin (https://en.wikipedia.org/wiki/Led_Zeppelin)"),
-            ]),
+            knowledge_llm=ScriptedModel(
+                responses=[
+                    tool_call("search_music_knowledge", {"question": "Led Zeppelin members"}),
+                    answer(
+                        "Jimmy Page, Robert Plant, John Paul Jones and John Bonham.\nSource: Wikipedia, Led Zeppelin (https://en.wikipedia.org/wiki/Led_Zeppelin)"
+                    ),
+                ]
+            ),
         )
-        result = graph.invoke({"messages": [HumanMessage("Who were the members of Led Zeppelin?")], "is_verified": True, "customer_id": 1})
+        result = graph.invoke(
+            {"messages": [HumanMessage("Who were the members of Led Zeppelin?")], "is_verified": True, "customer_id": 1}
+        )
     finally:
         set_index(None)
     assert result["messages"][-1].content.endswith("(https://en.wikipedia.org/wiki/Led_Zeppelin)")
@@ -191,7 +216,10 @@ def test_background_question_skips_the_supervisor_model(tmp_path):
 
 from music_support.agents.supervisor import ambiguous_track_question  # noqa: E402
 
-SONG_LIST = AIMessage(content="Here are some songs by Ozzy Osbourne:\n1. **Paranoid** – Speak of the Devil\n2. **Crazy Train** – Tribute\n3. Mr. Crowley – Tribute")
+SONG_LIST = AIMessage(
+    content="Here are some songs by Ozzy Osbourne:\n1. **Paranoid** – Speak of the Devil\n"
+    "2. **Crazy Train** – Tribute\n3. Mr. Crowley – Tribute"
+)
 
 
 def conversation(*turns):
@@ -199,17 +227,34 @@ def conversation(*turns):
 
 
 def test_track_number_after_a_list_is_ambiguous():
-    question = ambiguous_track_question(conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track 1")))
+    question = ambiguous_track_question(
+        conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track 1"))
+    )
     assert "track ID 1" in question and "1st song" in question and "Paranoid" in question
     assert "**" not in question.split("(")[1]  # the song name is shown without markdown
 
 
 def test_track_id_or_no_matching_list_item_is_not_ambiguous():
-    assert ambiguous_track_question(conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track ID 1"))) is None
-    assert ambiguous_track_question(conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track 7"))) is None
+    assert (
+        ambiguous_track_question(
+            conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track ID 1"))
+        )
+        is None
+    )
+    assert (
+        ambiguous_track_question(
+            conversation(HumanMessage("Ozzy songs?"), SONG_LIST, HumanMessage("Tell me about track 7"))
+        )
+        is None
+    )
     assert ambiguous_track_question(conversation(HumanMessage("Tell me about track 1"))) is None
     no_list = AIMessage(content="Your last invoice was #382 on 2025-08-07 for $8.91.")
-    assert ambiguous_track_question(conversation(HumanMessage("Last invoice?"), no_list, HumanMessage("Tell me about track 2"))) is None
+    assert (
+        ambiguous_track_question(
+            conversation(HumanMessage("Last invoice?"), no_list, HumanMessage("Tell me about track 2"))
+        )
+        is None
+    )
 
 
 def test_ambiguous_track_gets_a_question_without_any_model_call():
@@ -217,7 +262,9 @@ def test_ambiguous_track_gets_a_question_without_any_model_call():
     empty = ScriptedModel(responses=[])
     graph = build_supervisor(llm=empty, catalog_llm=empty, invoice_llm=empty, knowledge_llm=empty)
     tracker = CallTracker(default_agent="supervisor")
-    state = conversation(HumanMessage("What songs do you have by Ozzy Osbourne?"), SONG_LIST, HumanMessage("Tell me about track 2"))
+    state = conversation(
+        HumanMessage("What songs do you have by Ozzy Osbourne?"), SONG_LIST, HumanMessage("Tell me about track 2")
+    )
     result = graph.invoke(state, {"callbacks": [tracker]})
     reply = result["messages"][-1].content
     assert "track ID 2" in reply and "Crazy Train" in reply
@@ -226,8 +273,12 @@ def test_ambiguous_track_gets_a_question_without_any_model_call():
 
 def test_store_items_never_take_the_background_shortcut():
     # "Tell me about track ID 1" once went to the knowledge agent, which wrote about another song.
-    for question in ["Tell me about track ID 1", "Tell me about track 1", "Tell me about album 5",
-                     "Tell me about the song Paranoid"]:
+    for question in [
+        "Tell me about track ID 1",
+        "Tell me about track 1",
+        "Tell me about album 5",
+        "Tell me about the song Paranoid",
+    ]:
         assert pick_route(question) == "supervisor_team", question
     for question in ["Tell me about Miles Davis", "Who recorded the song Paranoid according to Wikipedia?"]:
         assert pick_route(question) == "knowledge_agent", question

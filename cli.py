@@ -7,7 +7,8 @@ Usage:
 
 In chat mode the app asks you to verify (customer ID, email or phone) before it
 answers, and remembers music preferences you state ("I love jazz") in
-data/preferences.db, so a new chat still knows them. After each answer the CLI prints which agents and tools were used and a
+data/preferences.db, so a new chat still knows them. After each answer the CLI prints which agents and
+tools were used and a
 model-call summary. Every call is also written to trace_viewer/trace.jsonl for
 the live viewer (see trace_viewer/README.md).
 """
@@ -20,6 +21,7 @@ from langgraph.types import Command
 
 from music_support.config import require_api_key
 from music_support.tracing import CallTracker
+
 
 def ask(prompt: str = "\nyou> ") -> str | None:
     text = input(prompt).strip()

@@ -24,12 +24,11 @@ ASK_FOR_IDENTITY = (
     "Please enter your customer ID, the email on your account, or your phone number."
 )
 TRY_AGAIN = (
-    "Sorry, I couldn't find a matching account. "
-    "Please check and enter your customer ID, email or phone number again."
+    "Sorry, I couldn't find a matching account. Please check and enter your customer ID, email or phone number again."
 )
 
-MAX_ID_DIGITS = 6        # customer IDs are short; longer digit strings are phone numbers
-MIN_PHONE_DIGITS = 7     # fewer digits than this is too little to match a phone safely
+MAX_ID_DIGITS = 6  # customer IDs are short; longer digit strings are phone numbers
+MIN_PHONE_DIGITS = 7  # fewer digits than this is too little to match a phone safely
 
 
 def normalize_phone(phone: str) -> str:
@@ -76,9 +75,7 @@ def _by_phone(phone: str) -> dict | None:
     digits = normalize_phone(phone)
     if len(digits) < MIN_PHONE_DIGITS:
         return None
-    rows = run_query(
-        "SELECT CustomerId, FirstName, LastName, Phone FROM Customer WHERE Phone IS NOT NULL"
-    )
+    rows = run_query("SELECT CustomerId, FirstName, LastName, Phone FROM Customer WHERE Phone IS NOT NULL")
     exact = [r for r in rows if normalize_phone(r["Phone"]) == digits]
     if len(exact) == 1:
         return _customer(exact[0])

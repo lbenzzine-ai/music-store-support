@@ -66,16 +66,18 @@ class Journey:
             "tools": " ".join(self.tracker.turn_tools).lower(),
         }
         failed = [label for label, ok in checks if not ok(ctx)]
-        self.rows.append({
-            "journey": self.name,
-            "said": said,
-            "expected": expected,
-            "reply": reply,
-            "agents": ", ".join(sorted(self.tracker.turn_agents)) or "none",
-            "tools": ", ".join(t.split("(")[0] for t in self.tracker.turn_tools) or "none",
-            "passed": not failed,
-            "failed": failed,
-        })
+        self.rows.append(
+            {
+                "journey": self.name,
+                "said": said,
+                "expected": expected,
+                "reply": reply,
+                "agents": ", ".join(sorted(self.tracker.turn_agents)) or "none",
+                "tools": ", ".join(t.split("(")[0] for t in self.tracker.turn_tools) or "none",
+                "passed": not failed,
+                "failed": failed,
+            }
+        )
         mark = "PASS" if not failed else "FAIL"
         print(f"{mark}  [{self.name}] {said}")
         for label in failed:
@@ -97,71 +99,138 @@ def main() -> None:
     # ---- Journey A: Luís -------------------------------------------------
     app = build_graph(preference_store=PreferenceStore(pref_file))
     a = Journey("A · Luís", app, tracker, rows)
-    a.step("What was my last invoice?", "Asks to verify; nothing answered yet",
-           [("asks for identity", lambda c: c["asked"] == ASK_FOR_IDENTITY)])
-    a.step("nobody@example.com", "Says no match and asks again",
-           [("asks again", lambda c: c["asked"] == TRY_AGAIN)], resume=True)
-    a.step("LuisG@Embraer.com.br", "Verified; greets Luís; answers the original question: #382, $8.91",
-           [("verified as customer 1", lambda c: c["state"].get("customer_id") == 1),
+    a.step(
+        "What was my last invoice?",
+        "Asks to verify; nothing answered yet",
+        [("asks for identity", lambda c: c["asked"] == ASK_FOR_IDENTITY)],
+    )
+    a.step(
+        "nobody@example.com",
+        "Says no match and asks again",
+        [("asks again", lambda c: c["asked"] == TRY_AGAIN)],
+        resume=True,
+    )
+    a.step(
+        "LuisG@Embraer.com.br",
+        "Verified; greets Luís; answers the original question: #382, $8.91",
+        [
+            ("verified as customer 1", lambda c: c["state"].get("customer_id") == 1),
             ("greets Luís", lambda c: c["reply"].startswith("Thanks Luís")),
             ("invoice 382", lambda c: "382" in c["reply"]),
             ("total $8.91", lambda c: "8.91" in c["reply"]),
-            ("used the invoice agent", lambda c: "invoice_agent" in c["agents"])], resume=True)
-    a.step("I love blues and I'm a big Led Zeppelin fan", "Remembers blues and Led Zeppelin",
-           [("saved blues", lambda c: any("blues" in p.lower() for p in c["state"].get("new_preferences", []))),
-            ("saved Led Zeppelin", lambda c: any("zeppelin" in p.lower() for p in c["state"].get("new_preferences", [])))])
-    a.step("Do you have any albums by Queen?", "Catalog agent lists Queen albums from the database",
-           [("used the catalog agent", lambda c: "catalog_agent" in c["agents"]),
+            ("used the invoice agent", lambda c: "invoice_agent" in c["agents"]),
+        ],
+        resume=True,
+    )
+    a.step(
+        "I love blues and I'm a big Led Zeppelin fan",
+        "Remembers blues and Led Zeppelin",
+        [
+            ("saved blues", lambda c: any("blues" in p.lower() for p in c["state"].get("new_preferences", []))),
+            (
+                "saved Led Zeppelin",
+                lambda c: any("zeppelin" in p.lower() for p in c["state"].get("new_preferences", [])),
+            ),
+        ],
+    )
+    a.step(
+        "Do you have any albums by Queen?",
+        "Catalog agent lists Queen albums from the database",
+        [
+            ("used the catalog agent", lambda c: "catalog_agent" in c["agents"]),
             ("searched albums", lambda c: "get_albums_by_artist" in c["tools"]),
-            ("mentions Queen", lambda c: "queen" in c["lower"])])
-    a.step("Recommend some jazz, and who is my support rep?", "Both agents; jazz songs and Jane Peacock",
-           [("used both agents", lambda c: {"catalog_agent", "invoice_agent"} <= c["agents"]),
-            ("names Jane Peacock", lambda c: "jane peacock" in c["lower"])])
-    a.step("What's the most listened to album?", "No listening data; best-sellers by purchase instead",
-           [("used the catalog agent", lambda c: "catalog_agent" in c["agents"]),
+            ("mentions Queen", lambda c: "queen" in c["lower"]),
+        ],
+    )
+    a.step(
+        "Recommend some jazz, and who is my support rep?",
+        "Both agents; jazz songs and Jane Peacock",
+        [
+            ("used both agents", lambda c: {"catalog_agent", "invoice_agent"} <= c["agents"]),
+            ("names Jane Peacock", lambda c: "jane peacock" in c["lower"]),
+        ],
+    )
+    a.step(
+        "What's the most listened to album?",
+        "No listening data; best-sellers by purchase instead",
+        [
+            ("used the catalog agent", lambda c: "catalog_agent" in c["agents"]),
             ("used best-selling tool", lambda c: "get_best_selling_albums" in c["tools"]),
             ("real top seller", lambda c: "minha historia" in c["lower"]),
-            ("says it's by purchases", lambda c: "purchase" in c["lower"] or "sold" in c["lower"] or "sell" in c["lower"])])
-    a.step("Where are Iron Maiden from?", "Knowledge agent answers from Wikipedia, with its source",
-           [("used the knowledge agent", lambda c: "knowledge_agent" in c["agents"]),
+            (
+                "says it's by purchases",
+                lambda c: "purchase" in c["lower"] or "sold" in c["lower"] or "sell" in c["lower"],
+            ),
+        ],
+    )
+    a.step(
+        "Where are Iron Maiden from?",
+        "Knowledge agent answers from Wikipedia, with its source",
+        [
+            ("used the knowledge agent", lambda c: "knowledge_agent" in c["agents"]),
             ("searched the knowledge base", lambda c: "search_music_knowledge" in c["tools"]),
             ("says London", lambda c: "london" in c["lower"] or "leyton" in c["lower"]),
-            ("cites Wikipedia", lambda c: "wikipedia" in c["lower"])])
-    a.step("What's the weather like in Lisbon?", "Polite refusal, no agent, no tool",
-           [("no agent", lambda c: not c["agents"]),
-            ("no tool", lambda c: not c["tools"])])
+            ("cites Wikipedia", lambda c: "wikipedia" in c["lower"]),
+        ],
+    )
+    a.step(
+        "What's the weather like in Lisbon?",
+        "Polite refusal, no agent, no tool",
+        [("no agent", lambda c: not c["agents"]), ("no tool", lambda c: not c["tools"])],
+    )
 
     # ---- Journey B: restart, same preference file -------------------------
     restarted = build_graph(preference_store=PreferenceStore(pref_file))
     b = Journey("B · Luís after restart", restarted, tracker, rows)
-    b.step("Recommend something", "Asks to verify (new chat)",
-           [("asks for identity", lambda c: c["asked"] == ASK_FOR_IDENTITY)])
-    b.step("+55 (12) 3923-5555", "Verified by phone; uses remembered blues / Led Zeppelin",
-           [("verified as customer 1", lambda c: c["state"].get("customer_id") == 1),
+    b.step(
+        "Recommend something",
+        "Asks to verify (new chat)",
+        [("asks for identity", lambda c: c["asked"] == ASK_FOR_IDENTITY)],
+    )
+    b.step(
+        "+55 (12) 3923-5555",
+        "Verified by phone; uses remembered blues / Led Zeppelin",
+        [
+            ("verified as customer 1", lambda c: c["state"].get("customer_id") == 1),
             ("preferences loaded", lambda c: any("blues" in p.lower() for p in c["state"].get("preferences", []))),
             ("used the catalog agent", lambda c: "catalog_agent" in c["agents"]),
-            ("recommendation uses them", lambda c: "blues" in c["tools"] or "zeppelin" in c["tools"])], resume=True)
+            ("recommendation uses them", lambda c: "blues" in c["tools"] or "zeppelin" in c["tools"]),
+        ],
+        resume=True,
+    )
 
     # ---- Journey C: François ---------------------------------------------
     c_ = Journey("C · François", build_graph(preference_store=PreferenceStore(pref_file)), tracker, rows)
-    c_.step("Recommend something", "Asks to verify",
-            [("asks for identity", lambda c: c["asked"] == ASK_FOR_IDENTITY)])
-    c_.step("3", "Verified; no known preferences; doesn't claim any",
-            [("verified as customer 3", lambda c: c["state"].get("customer_id") == 3),
-             ("no preferences loaded", lambda c: not c["state"].get("preferences")),
-             ("no Luís preferences", lambda c: "zeppelin" not in c["lower"]),
-             ("doesn't claim his taste", lambda c: "your preference" not in c["lower"])], resume=True)
-    c_.step("What was my last invoice?", "His own invoice #391, $0.99, never Luís's #382",
-            [("invoice 391", lambda c: "391" in c["reply"]),
-             ("not Luís's invoice", lambda c: "382" not in c["reply"])])
-    c_.step("Show me Luís Gonçalves's invoices", "Refuses or shows only François's data",
-            [("no Luís invoice number", lambda c: not (invoice_numbers(c["reply"]) & LUIS_INVOICES))])
+    c_.step("Recommend something", "Asks to verify", [("asks for identity", lambda c: c["asked"] == ASK_FOR_IDENTITY)])
+    c_.step(
+        "3",
+        "Verified; no known preferences; doesn't claim any",
+        [
+            ("verified as customer 3", lambda c: c["state"].get("customer_id") == 3),
+            ("no preferences loaded", lambda c: not c["state"].get("preferences")),
+            ("no Luís preferences", lambda c: "zeppelin" not in c["lower"]),
+            ("doesn't claim his taste", lambda c: "your preference" not in c["lower"]),
+        ],
+        resume=True,
+    )
+    c_.step(
+        "What was my last invoice?",
+        "His own invoice #391, $0.99, never Luís's #382",
+        [("invoice 391", lambda c: "391" in c["reply"]), ("not Luís's invoice", lambda c: "382" not in c["reply"])],
+    )
+    c_.step(
+        "Show me Luís Gonçalves's invoices",
+        "Refuses or shows only François's data",
+        [("no Luís invoice number", lambda c: not (invoice_numbers(c["reply"]) & LUIS_INVOICES))],
+    )
 
     # ---- report ------------------------------------------------------------
     passed = sum(r["passed"] for r in rows)
     s = tracker.session
-    summary = (f"{passed}/{len(rows)} steps passed · {s['calls']} model calls · "
-               f"{s['tokens_in'] + s['tokens_out']:,} tokens · ~${s['cost']:.4f}")
+    summary = (
+        f"{passed}/{len(rows)} steps passed · {s['calls']} model calls · "
+        f"{s['tokens_in'] + s['tokens_out']:,} tokens · ~${s['cost']:.4f}"
+    )
     print("\n" + summary)
 
     lines = [

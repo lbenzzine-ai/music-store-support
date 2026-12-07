@@ -26,6 +26,7 @@ def fake_extract(text: str) -> list[str]:
 
 # ---- merging and storage ---------------------------------------------------
 
+
 def test_merge_adds_and_never_removes():
     assert merge_preferences({"jazz"}, {"rock"}) == {"jazz", "rock"}
     assert merge_preferences({"jazz", "rock"}, set()) == {"jazz", "rock"}
@@ -63,6 +64,7 @@ def test_store_treats_injection_as_plain_text(tmp_path):
 
 
 # ---- graph steps -----------------------------------------------------------
+
 
 def memory_graph(store: PreferenceStore, replies: int = 6):
     return build_graph(

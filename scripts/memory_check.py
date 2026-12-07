@@ -77,7 +77,7 @@ def main() -> None:
         lines.append(f"| {n} | {kind} | {sentence} | {exp} | {got} | {'✅' if ok else '❌'} |")
     lines += [
         "",
-        "Merging is tested separately in `tests/test_memory.py`: after \"I love jazz\" and then",
+        'Merging is tested separately in `tests/test_memory.py`: after "I love jazz" and then',
         "\"I'm really into heavy metal and classic rock\", the customer's preferences are",
         "{jazz, heavy metal, classic rock}: added, never replaced.",
     ]

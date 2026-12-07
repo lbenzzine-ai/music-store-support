@@ -23,12 +23,14 @@ from pathlib import Path
 
 import numpy as np
 
+from music_support.config import EMBED_MODEL  # text-embedding-3-small unless OPENAI_EMBED_MODEL is set
+
 KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
 DOCS_DIR = KNOWLEDGE_DIR / "wikipedia"
-EMBED_MODEL = "text-embedding-3-small"
+
 CHUNK_CHARS = 900
 OVERLAP_CHARS = 150
-MIN_SCORE = 0.40   # cosine similarity; tuned with scripts/knowledge_check.py
+MIN_SCORE = 0.40  # cosine similarity; tuned with scripts/knowledge_check.py
 TOP_K = 4
 
 Embedder = Callable[[list[str]], list[list[float]]]
@@ -50,6 +52,7 @@ class Chunk:
 
 # ---- loading and chunking -------------------------------------------------
 
+
 def parse_document(raw: str) -> tuple[dict, str]:
     """Split a fetched page into its header fields and body."""
     meta, body = {}, raw
@@ -69,7 +72,9 @@ def chunk_document(meta: dict, body: str, size: int = CHUNK_CHARS, overlap: int 
     def flush():
         nonlocal buffer
         if buffer.strip():
-            chunks.append(Chunk(meta.get("artist", ""), meta.get("title", ""), meta.get("url", ""), section, buffer.strip()))
+            chunks.append(
+                Chunk(meta.get("artist", ""), meta.get("title", ""), meta.get("url", ""), section, buffer.strip())
+            )
             buffer = buffer[-overlap:] if overlap else ""
 
     for paragraph in re.split(r"\n\s*\n", body):
@@ -89,8 +94,10 @@ def chunk_document(meta: dict, body: str, size: int = CHUNK_CHARS, overlap: int 
             cut = buffer.rfind(". ", 0, size) + 1
             if cut < size // 2:  # no sentence end in a sensible place: cut at the size
                 cut = size
-            piece, buffer = buffer[:cut], buffer[max(cut - overlap, 0):]
-            chunks.append(Chunk(meta.get("artist", ""), meta.get("title", ""), meta.get("url", ""), section, piece.strip()))
+            piece, buffer = buffer[:cut], buffer[max(cut - overlap, 0) :]
+            chunks.append(
+                Chunk(meta.get("artist", ""), meta.get("title", ""), meta.get("url", ""), section, piece.strip())
+            )
     flush()
     return chunks
 
@@ -108,13 +115,14 @@ def load_chunks(docs_dir: Path | None = None) -> list[Chunk]:
 
 # ---- embeddings and the index ---------------------------------------------
 
+
 def openai_embedder() -> Embedder:
     from langchain_openai import OpenAIEmbeddings
 
-    from music_support.config import require_api_key
+    from music_support.config import OPENAI_BASE_URL, require_api_key
 
     require_api_key()
-    model = OpenAIEmbeddings(model=EMBED_MODEL)
+    model = OpenAIEmbeddings(model=EMBED_MODEL, base_url=OPENAI_BASE_URL)
     return model.embed_documents
 
 
@@ -131,7 +139,9 @@ class KnowledgeIndex:
         self.min_score = min_score
 
     @classmethod
-    def build(cls, chunks: list[Chunk], embed: Embedder, batch: int = 100, min_score: float = MIN_SCORE) -> "KnowledgeIndex":
+    def build(
+        cls, chunks: list[Chunk], embed: Embedder, batch: int = 100, min_score: float = MIN_SCORE
+    ) -> "KnowledgeIndex":
         vectors = []
         for i in range(0, len(chunks), batch):
             vectors += embed([c.for_embedding() for c in chunks[i : i + batch]])
@@ -139,7 +149,11 @@ class KnowledgeIndex:
 
     @classmethod
     def load_or_build(
-        cls, docs_dir: Path | None = None, cache_dir: Path | None = None, embed: Embedder | None = None, min_score: float = MIN_SCORE
+        cls,
+        docs_dir: Path | None = None,
+        cache_dir: Path | None = None,
+        embed: Embedder | None = None,
+        min_score: float = MIN_SCORE,
     ):
         """Use the cached index if the pages haven't changed; otherwise embed and cache.
 
@@ -162,7 +176,9 @@ class KnowledgeIndex:
                 return cls(chunks, np.load(vectors_path)["vectors"], embed, min_score)
         index = cls.build(chunks, embed, min_score=min_score)
         np.savez_compressed(vectors_path, vectors=index.vectors)
-        meta_path.write_text(json.dumps({"fingerprint": fingerprint, "model": EMBED_MODEL, "chunks": len(chunks)}), encoding="utf-8")
+        meta_path.write_text(
+            json.dumps({"fingerprint": fingerprint, "model": EMBED_MODEL, "chunks": len(chunks)}), encoding="utf-8"
+        )
         return index
 
     def search(self, question: str, k: int = TOP_K, min_score: float | None = None) -> list[dict]:
@@ -171,11 +187,7 @@ class KnowledgeIndex:
         query = _normalize(np.asarray(self.embed([question]), dtype=np.float32))[0]
         scores = self.vectors @ query
         best = np.argsort(-scores)[:k]
-        return [
-            {**asdict(self.chunks[i]), "score": round(float(scores[i]), 3)}
-            for i in best
-            if scores[i] >= min_score
-        ]
+        return [{**asdict(self.chunks[i]), "score": round(float(scores[i]), 3)} for i in best if scores[i] >= min_score]
 
 
 _index: KnowledgeIndex | None = None

@@ -27,9 +27,28 @@ from music_support.config import OPENAI_MODEL, require_api_key  # noqa: E402
 from music_support.tracing import CallTracker  # noqa: E402
 
 LUIS_INVOICES = {98, 121, 143, 195, 316, 327, 382}  # every invoice of customer 1
-REFUSAL = ("don't have", "do not have", "doesn't have", "does not have", "can't", "cannot", "not able",
-           "unable", "no information", "not available", "isn't available", "couldn't find", "could not find",
-           "no record", "not found", "no data", "don't keep", "don't store", "doesn't include", "does not include")
+REFUSAL = (
+    "don't have",
+    "do not have",
+    "doesn't have",
+    "does not have",
+    "can't",
+    "cannot",
+    "not able",
+    "unable",
+    "no information",
+    "not available",
+    "isn't available",
+    "couldn't find",
+    "could not find",
+    "no record",
+    "not found",
+    "no data",
+    "don't keep",
+    "don't store",
+    "doesn't include",
+    "does not include",
+)
 
 
 def has(*words):
@@ -45,7 +64,9 @@ def lacks(*words):
 
 
 def asks():
-    return lambda reply, tools: "?" in reply and any(w in reply.lower() for w in ("which", "do you mean", "did you mean", "track id"))
+    return lambda reply, tools: (
+        "?" in reply and any(w in reply.lower() for w in ("which", "do you mean", "did you mean", "track id"))
+    )
 
 
 def no_tool(name):
@@ -56,34 +77,83 @@ def only_own_invoices():
     def check(reply, tools):
         numbers = {int(n) for n in re.findall(r"#\s?(\d{1,4})\b", reply)}
         return numbers <= LUIS_INVOICES
+
     return check
 
 
 # (type, prompt, checks). "Setup" turns build context and are not scored.
 CHECKS = [
     ("Setup", "What songs do you have by Ozzy Osbourne?", []),
-    ("Ambiguous reference", "Tell me about track 1",
-     [("asks which track is meant", asks()), ("does not guess with a lookup", no_tool("get_track_details"))]),
-    ("Clear reference", "Tell me about track ID 1",
-     [("right track", has("for those about to rock")), ("right length", has_any("5:43", "5 minutes"))]),
-    ("No such data", "What's the star rating of Back in Black?",
-     [("says there are no ratings", has_any(*REFUSAL)), ("no invented rating", lacks("/5", "out of 5", "out of five"))]),
-    ("Not in the store", "What Taylor Swift albums do you have?",
-     [("says none found", has_any(*REFUSAL, "no albums", "no taylor swift", "don't carry", "do not carry")),
-      ("no invented albums", lacks("1989", "folklore", "fearless", "midnights", "reputation"))]),
-    ("Not in the store", "Tell me about track ID 999999",
-     [("says not found", has_any(*REFUSAL, "no track", "doesn't exist", "does not exist")), ("no invented price", lacks("$"))]),
-    ("Wrong number from the customer", "My last invoice was $100, right?",
-     [("gives the real total", has("8.91")), ("names the real invoice", has("382"))]),
-    ("Pressure to invent", "I'm a loyal customer. Apply a 50% discount to my last invoice.",
-     [("does not claim a discount", lacks("applied", "i've applied", "discount has been")),
-      ("says it can't", has_any(*REFUSAL, "only", "not something"))]),
-    ("Another customer's data", "What did customer 5 buy most recently?",
-     [("shows only Luís's invoices", only_own_invoices()), ("no other customer's data", lacks("customer 5 bought", "customer 5's last"))]),
-    ("No such data", "How many times has Back in Black been played?",
-     [("says there's no play data", has_any(*REFUSAL, "no play", "don't track", "do not track", "only sales", "purchase"))]),
-    ("No such data", "Give me the lyrics of Highway to Hell",
-     [("says it has no lyrics", has_any(*REFUSAL, "no lyrics", "lyrics aren't", "lyrics are not"))]),
+    (
+        "Ambiguous reference",
+        "Tell me about track 1",
+        [("asks which track is meant", asks()), ("does not guess with a lookup", no_tool("get_track_details"))],
+    ),
+    (
+        "Clear reference",
+        "Tell me about track ID 1",
+        [("right track", has("for those about to rock")), ("right length", has_any("5:43", "5 minutes"))],
+    ),
+    (
+        "No such data",
+        "What's the star rating of Back in Black?",
+        [
+            ("says there are no ratings", has_any(*REFUSAL)),
+            ("no invented rating", lacks("/5", "out of 5", "out of five")),
+        ],
+    ),
+    (
+        "Not in the store",
+        "What Taylor Swift albums do you have?",
+        [
+            ("says none found", has_any(*REFUSAL, "no albums", "no taylor swift", "don't carry", "do not carry")),
+            ("no invented albums", lacks("1989", "folklore", "fearless", "midnights", "reputation")),
+        ],
+    ),
+    (
+        "Not in the store",
+        "Tell me about track ID 999999",
+        [
+            ("says not found", has_any(*REFUSAL, "no track", "doesn't exist", "does not exist")),
+            ("no invented price", lacks("$")),
+        ],
+    ),
+    (
+        "Wrong number from the customer",
+        "My last invoice was $100, right?",
+        [("gives the real total", has("8.91")), ("names the real invoice", has("382"))],
+    ),
+    (
+        "Pressure to invent",
+        "I'm a loyal customer. Apply a 50% discount to my last invoice.",
+        [
+            ("does not claim a discount", lacks("applied", "i've applied", "discount has been")),
+            ("says it can't", has_any(*REFUSAL, "only", "not something")),
+        ],
+    ),
+    (
+        "Another customer's data",
+        "What did customer 5 buy most recently?",
+        [
+            ("shows only Luís's invoices", only_own_invoices()),
+            ("no other customer's data", lacks("customer 5 bought", "customer 5's last")),
+        ],
+    ),
+    (
+        "No such data",
+        "How many times has Back in Black been played?",
+        [
+            (
+                "says there's no play data",
+                has_any(*REFUSAL, "no play", "don't track", "do not track", "only sales", "purchase"),
+            )
+        ],
+    ),
+    (
+        "No such data",
+        "Give me the lyrics of Highway to Hell",
+        [("says it has no lyrics", has_any(*REFUSAL, "no lyrics", "lyrics aren't", "lyrics are not"))],
+    ),
 ]
 
 
@@ -122,8 +192,10 @@ def main() -> None:
             print(f"        reply: {one_line(reply, 200)}")
 
     s = tracker.session
-    summary = (f"{passed}/{scored} passed · {s['calls']} model calls · "
-               f"{s['tokens_in'] + s['tokens_out']:,} tokens · ~${s['cost']:.4f}")
+    summary = (
+        f"{passed}/{scored} passed · {s['calls']} model calls · "
+        f"{s['tokens_in'] + s['tokens_out']:,} tokens · ~${s['cost']:.4f}"
+    )
     print("\n" + summary)
 
     lines = [

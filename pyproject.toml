@@ -1,0 +1,14 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["data", "knowledge", "trace_viewer"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# app.py embeds the page's CSS, HTML and JavaScript; wrapping those lines would hurt readability.
+"app.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["music_support", "app", "tests"]
