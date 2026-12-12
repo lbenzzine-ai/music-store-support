@@ -8,3 +8,4 @@ data/
 knowledge/index.npz
 knowledge/index.json
 trace_viewer/sessions/
+.vscode/
