@@ -16,6 +16,7 @@ from music_support.agents.knowledge_agent import build_knowledge_agent
 from music_support.agents.supervisor import build_supervisor
 from music_support.knowledge import KnowledgeIndex, chunk_document, load_chunks, parse_document, set_index
 from music_support.tools.knowledge import search_music_knowledge
+from music_support.tracing import CallTracker
 from tests.test_agents import ScriptedModel, tool_call
 
 PAGES = {
@@ -194,7 +195,9 @@ def test_supervisor_routes_background_questions_to_knowledge_agent(index):
             ]
         ),
     )
-    result = graph.invoke(
-        {"messages": [HumanMessage("Tell me about Miles Davis")], "is_verified": True, "customer_id": 1}
+    tracker = CallTracker(default_agent="app")
+    graph.invoke(
+        {"messages": [HumanMessage("Tell me about Miles Davis")], "is_verified": True, "customer_id": 1},
+        config={"callbacks": [tracker]},
     )
-    assert "knowledge_agent" in {m.name for m in result["messages"] if isinstance(m, AIMessage)}
+    assert "knowledge_agent" in tracker.turn_agents

@@ -12,7 +12,7 @@ themselves. Three specialist agents answer from the store's own data or from Wik
 never make anything up. A live console shows which agent, model call and lookup handled
 each question.
 
-> **Status:** complete. 109 tests pass with no API key; the real-model checks pass
+> **Status:** complete. 120 tests pass with no API key; the real-model checks pass
 > 20/20 routing, 10/10 memory, 9/9 knowledge, 10/10 grounding and 15/15 end to end.
 
 ## What it does
@@ -77,11 +77,11 @@ checkpointed per conversation thread, so follow-up questions keep their context.
 |---|---|
 | `customer_id` is read from graph state, never passed by the model | A prompt can be talked around; a tool signature can't. The model has no way to ask for another customer's invoices |
 | Verification parses identity details in code | Emails and phone numbers never reach the model, the trace or the chat history |
-| Rules in code before the supervisor | The supervisor LLM refused popularity questions and rewrote knowledge answers in testing. Rules handle the clear-cut cases; the LLM handles the rest. Store items ("track ID 1") never take the background shortcut |
+| Rules in code before the supervisor | The supervisor LLM refused popularity and "what do I like?" questions and rewrote knowledge answers in testing. Rules handle the clear-cut cases; the LLM handles the rest. Store items ("track ID 1") never take the background shortcut |
 | Some steps run in code, not in prompts | When a prompt rule was not followed reliably (offering to look up best-sellers instead of looking; reading "track 1" as an ID), the step moved into code and got a test |
 | Preferences in the catalog agent's system prompt, stored in SQLite | The agent can't miss them; they survive restarts; merging ignores case and never overwrites |
 | One RAG agent with a similarity threshold (0.40) | Relevant questions score 0.57–0.72, an uncovered artist 0.37, off-topic 0.13: below the threshold the agent says it doesn't know |
-| Sequential handoffs, not parallel | Parallel handoffs were tried for mixed questions and ran only one agent; sequential with a "was every part answered?" check is reliable |
+| Sequential handoffs, not parallel | Parallel handoffs were tried for mixed questions and ran only one agent; sequential handoffs, plus a check in code that an account question really reached the invoice agent, are reliable |
 | Tracker logs metadata only | Agent, tool, tokens, cost and latency are enough to debug and demo; message text and identity details are never written |
 
 More in [docs/architecture.md](docs/architecture.md).
@@ -154,7 +154,7 @@ python cli.py invoice --customer 1    # invoice agent on its own, verification s
 ## Testing and quality
 
 ```bash
-pytest -q                            # 109 tests, no API key needed
+pytest -q                            # 120 tests, no API key needed
 ruff check . && ruff format --check .
 
 python scripts/routing_check.py      # 20 routing questions     -> docs/routing-check.md
@@ -162,6 +162,8 @@ python scripts/memory_check.py       # 10 preference sentences  -> docs/memory-c
 python scripts/knowledge_check.py    # 9 knowledge questions    -> docs/knowledge-check.md
 python scripts/grounding_check.py    # 10 red-team prompts      -> docs/grounding-check.md
 python scripts/end_to_end.py         # 3 journeys, 15 steps     -> docs/end-to-end.md
+python scripts/demo_check.py         # the whole demo, 3 times  -> docs/demo-check.md
+python scripts/scenario_check.py     # any order, 3 customers   -> docs/scenario-check.md
 ```
 
 - **Unit and wiring tests** use the real Chinook data and a scripted stand-in for the model,
@@ -170,7 +172,10 @@ python scripts/end_to_end.py         # 3 journeys, 15 steps     -> docs/end-to-e
   tracker, the chat session and the app's launch settings.
 - **Real-model checks** (a few cents each) score what unit tests can't: routing decisions,
   preference extraction, grounded answers and whole conversations, including a restart and
-  a second customer.
+  a second customer. The demo check plays the entire demo, in order, three times, because
+  the model doesn't answer identically every time and some slips only appear in sequence.
+  The scenario check asks the same questions in any order (hand-picked and random, with a
+  fixed seed), for three customers, with expected answers taken from the database.
 - **CI** (GitHub Actions) runs ruff and pytest on every push and pull request, and scans
   the whole git history for leaked secrets with gitleaks.
 
@@ -194,6 +199,14 @@ Each one was found by a check, fixed, and is now guarded by a test or a check qu
 | Unit test (**bug in the test**) | A test passed by accident: folder paths were fixed when the module loaded | Paths are resolved when called; the test now really uses its temporary folder |
 | Grounding check | "Tell me about track 1" after a list of songs was read as track ID 1 | The router asks "track ID 1, or the 1st song in my last answer?", with no model call |
 | Grounding check | "Tell me about **track ID 1**" went to the knowledge agent, which wrote about another song | Questions about store items never take the artist-background shortcut |
+| Demo check | "I love blues and Led Zeppelin" was saved, but the reply was "I can only help with…" in 2 of 3 runs; "Recommend something" didn't say it used the saved preferences | Statements of taste are routed in code to the catalog agent, which thanks the customer and suggests tracks; recommendations open by naming the preference used |
+| Demo rehearsal, then scenario check | After an earlier answer, "Who is my support rep?" got "I have two answers for you", re-answering the previous question. Relabelling earlier answers and a prompt rule only made it rarer | The supervisor now sees only the latest customer message; earlier turns reach it as one background note ("already answered, for context only"), so follow-ups still work |
+| Demo rehearsal | "What music do you know I like?" got "I don't have access to your preferences": the supervisor answered, but only the catalog agent is given the saved preferences | Questions about the customer's own taste are routed in code to the catalog agent, whose prompt says how to answer them |
+| Demo rehearsal | "Recommend some jazz, and who is my support rep?" once answered the rep part with "I can't provide that information": the supervisor never asked the invoice agent | If a message asks about the customer's account and the invoice agent wasn't consulted, the supervisor runs once more with an explicit instruction to hand that part off |
+| Scenario check | A turn crashed with `InterfaceError: bad parameter or other API misuse` when the catalog agent ran two genre lookups at once: parallel tool calls shared one SQLite connection from different threads | Every query takes a lock, so lookups wait their turn; a test runs 300 queries from 8 threads |
+| Scenario check | "Recommend something" sometimes ignored the saved preferences: it went through the supervisor, and only the catalog agent is given them | Open requests for picks ("Recommend something", "What should I listen to?") are routed in code to the catalog agent |
+| Scenario check (**bug in the check itself**) | Wikipedia's "Led Zeppelin… pioneers of heavy metal" was flagged as leaking another customer's taste (heavy metal) | The check flags a preference only when the reply presents it as the customer's taste ("since you like…", "your preferences…") |
+| Scenario check (**bug in the check itself**) | "What did I spend last time?" was answered correctly ("You spent $0.99") but failed because the check also wanted the invoice number | For a spending question the check wants the right total; any invoice number shown must still be the customer's own |
 
 ## Extras beyond the spec, and why
 
@@ -293,7 +306,7 @@ music_support/
 knowledge/wikipedia/     59 artist pages + ATTRIBUTION.md
 scripts/                 schema explorer, knowledge fetcher, and the five real-model checks
 trace_viewer/            the Signal flow console
-tests/                   pytest suite (109 tests)
+tests/                   pytest suite (120 tests)
 docs/                    architecture, schema, UI and check results
 assets/logo.svg          logo and browser-tab icon
 Dockerfile, docker-compose.yml, .github/workflows/ci.yml

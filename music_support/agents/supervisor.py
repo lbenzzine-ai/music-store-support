@@ -13,7 +13,7 @@ import logging
 import re
 import uuid
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import START, StateGraph
 from langgraph_supervisor import create_supervisor
 
@@ -29,6 +29,9 @@ You are the front desk of a digital music store. You do not look anything up
 yourself: you hand each question to the right specialist and relay the answer.
 
 How to handle EVERY customer message (most important):
+0. Earlier messages in the conversation are already answered, even when the
+   answer came straight from a specialist. Answer ONLY the latest customer
+   message; never repeat or re-answer an earlier question.
 1. Split the latest message into its parts. "Recommend some jazz, and who is my
    support rep?" has TWO parts: a music part and an account part.
 2. Hand each part to its specialist, one after the other (music and popularity
@@ -144,6 +147,64 @@ def _has_account_part(text: str) -> bool:
     return bool(ACCOUNT.search(re.sub(r"\btell me\b", "", text, flags=re.IGNORECASE)))
 
 
+# The customer's own account: the part of a question only the invoice agent can answer.
+# Narrower than ACCOUNT on purpose: "I love blues" says "I" but is not an account question.
+ACCOUNT_QUESTION = re.compile(
+    r"\b(invoices?|receipts?|bought|purchas\w*|spent|support rep|my rep|sales rep)\b",
+    re.IGNORECASE,
+)
+
+
+# The customer asking what we know about their own taste. Their saved preferences are in
+# the catalog agent's prompt, not the supervisor's, so this goes straight to the catalog
+# agent. (The supervisor once answered "I don't have access to your preferences".)
+MY_TASTE = re.compile(
+    r"\b(what (?:music|kind of music|genres?|artists?|bands?) (?:do you know )?(?:do )?i (?:like|love|enjoy)"
+    r"|(?:know|remember) what i (?:like|love|enjoy)"
+    r"|my (?:music(?:al)? )?(?:tastes?|preferences?|favou?rites?))\b",
+    re.IGNORECASE,
+)
+
+
+# The customer telling us what they like. The supervisor sometimes answered "I can only
+# help with..." (demo check, Dec 20); the catalog agent thanks them and suggests tracks.
+MY_LIKES = re.compile(
+    r"^\s*(?:i\s+(?:really\s+|also\s+)?(?:love|like|enjoy|adore|dig|prefer)\b"
+    r"|i(?:'m|\s+am)\s+(?:really\s+)?(?:into|a\s+(?:big\s+|huge\s+)?fan\s+of)\b"
+    r"|my\s+favou?rite\s+(?:artist|band|genre|singer|album)s?\s+(?:is|are)\b)",
+    re.IGNORECASE,
+)
+
+
+def is_preference_statement(text: str) -> bool:
+    """'I love blues and Led Zeppelin': a statement of taste, with no account or background part."""
+    return bool(MY_LIKES.search(text)) and not ACCOUNT_QUESTION.search(text) and not BACKGROUND.search(text)
+
+
+# An open request for picks with nothing else in it: "Recommend something". Through the
+# supervisor, the reply sometimes dropped the saved preferences (scenario check, Dec 20);
+# the catalog agent is the one given them, so it answers directly.
+OPEN_RECOMMEND = re.compile(
+    r"^\s*(?:(?:can|could|would) you\s+|please\s+)?"
+    r"(?:(?:recommend|suggest)\s+(?:me\s+)?(?:something|anything|some\s+(?:music|songs|tracks)|music)"
+    r"(?:\s+(?:good|new|for\s+me|i(?:'d|\s+would|\s+might)\s+(?:like|enjoy)))*"
+    r"|what\s+should\s+i\s+listen\s+to(?:\s+next)?"
+    r"|(?:any|got\s+any)\s+recommendations(?:\s+for\s+me)?)"
+    r"\s*(?:please)?\s*[.!?]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_open_recommendation(text: str) -> bool:
+    """'Recommend something': picks with no genre, artist or other question attached."""
+    return bool(OPEN_RECOMMEND.match(text))
+
+
+def is_my_taste_question(text: str) -> bool:
+    """'What music do you know I like?': about the customer's saved preferences only."""
+    return bool(MY_TASTE.search(text)) and not ACCOUNT_QUESTION.search(text)
+
+
 def is_popularity_only(text: str) -> bool:
     """A plain popularity question with no account or background part."""
     return bool(POPULARITY.search(text)) and not _has_account_part(text) and not BACKGROUND.search(text)
@@ -171,6 +232,8 @@ def is_background_only(text: str) -> bool:
 
 
 def pick_route(text: str) -> str:
+    if is_my_taste_question(text) or is_preference_statement(text) or is_open_recommendation(text):
+        return "catalog_agent"
     if is_popularity_only(text):
         return "catalog_agent"
     if is_background_only(text):
@@ -250,12 +313,37 @@ def best_seller_args(text: str) -> dict:
     return args
 
 
+def _front_desk_reply(message: AIMessage) -> AIMessage:
+    """Label a shortcut route's answer as the front desk's own reply.
+
+    In the history, an answer named after a specialist looks to the supervisor like a
+    specialist's note it never passed on, so on the next question it relayed it again
+    ("I have answers for both parts": the old question plus the new one).
+    """
+    return message.model_copy(update={"name": "supervisor"})
+
+
+def make_direct_node(agent):
+    """Run one specialist directly (a shortcut route) and keep only its final answer."""
+
+    def direct(state: dict, config) -> dict:
+        answer = agent.invoke(state, config=config)
+        return {"messages": [_front_desk_reply(answer["messages"][-1])]}
+
+    return direct
+
+
 def make_popularity_node(catalog_agent):
     """Popularity questions: run the best-sellers lookup in code, then let the catalog agent
     write the answer from it. Left to the model, it sometimes offered to look ("Would you
     like me to…?") instead of looking (docs/routing-check.md, Dec 6)."""
 
     def popularity(state: dict, config) -> dict:
+        if not POPULARITY.search(_latest_customer_text(state)):
+            # Routed here for another reason (a question about the customer's own taste):
+            # the catalog agent answers it from the preferences in its prompt.
+            answer = catalog_agent.invoke(state, config=config)
+            return {"messages": [_front_desk_reply(answer["messages"][-1])]}
         args = best_seller_args(_latest_customer_text(state))
         call_id = f"call_bestsellers_{uuid.uuid4().hex[:8]}"
         result = get_best_selling_albums.invoke(args, config=config)
@@ -264,7 +352,7 @@ def make_popularity_node(catalog_agent):
             ToolMessage(content=json.dumps(result), tool_call_id=call_id, name="get_best_selling_albums"),
         ]
         answer = catalog_agent.invoke({**state, "messages": list(state["messages"]) + looked_up}, config=config)
-        return {"messages": [answer["messages"][-1]]}
+        return {"messages": [_front_desk_reply(answer["messages"][-1])]}
 
     return popularity
 
@@ -276,15 +364,97 @@ def _latest_customer_text(state: dict) -> str:
     return ""
 
 
+ANSWER_EVERY_PART = (
+    "The customer's latest message includes a question about their own account "
+    "(invoices, purchases or support rep), and invoice_agent has not been asked. "
+    "Hand that part to invoice_agent now, then reply with the complete answer to every "
+    "part of the message. Never say you can't provide account information."
+)
+
+
+def _invoice_agent_consulted(messages: list) -> bool:
+    for m in messages:
+        if getattr(m, "name", None) == "invoice_agent":
+            return True
+        if any(call.get("name") == "transfer_to_invoice_agent" for call in getattr(m, "tool_calls", None) or []):
+            return True
+    return False
+
+
+TRANSCRIPT_LIMIT = 1500  # characters kept per earlier message in the background note
+
+
+def team_input(messages: list) -> list:
+    """What the supervisor team sees: the verification note(s), ONE background note with the
+    conversation so far, and only the latest customer message.
+
+    The supervisor splits the customer's messages into parts. Given the whole history, it
+    sometimes re-answered an earlier question ("I have two answers for you: 1. Based on your
+    preferences..."), even with the earlier answer relabelled and a prompt rule against it
+    (scenario check, Dec 20). With one customer message in front of it, there is nothing
+    else to answer; the note keeps follow-ups ("the first song") understandable.
+    """
+    latest = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=None)
+    if latest is None:
+        return list(messages)
+    notes = [m for m in messages[:latest] if isinstance(m, SystemMessage)]
+    lines = []
+    for m in messages[:latest]:
+        text = str(m.content).strip()
+        if not text:
+            continue
+        if isinstance(m, HumanMessage):
+            lines.append(f"Customer: {text[:TRANSCRIPT_LIMIT]}")
+        elif isinstance(m, AIMessage) and not getattr(m, "tool_calls", None):
+            lines.append(f"Assistant: {text[:TRANSCRIPT_LIMIT]}")
+    if lines:
+        notes.append(
+            SystemMessage(
+                content="Conversation so far (already answered; for context only, never answer it again):\n"
+                + "\n".join(lines),
+                id=f"conversation-so-far-{uuid.uuid4().hex[:8]}",
+            )
+        )
+    return notes + [messages[latest]]
+
+
+def make_team_node(team):
+    """Run the supervisor team; if the message asks about the customer's account and the
+    supervisor never handed that part to the invoice agent, run it once more and tell it to.
+
+    In testing, "Recommend some jazz, and who is my support rep?" usually works, but once the
+    supervisor answered the support-rep part itself ("I can't provide that information").
+    A prompt rule already asked it to hand off every part; this check makes it reliable.
+    """
+
+    def supervisor_team(state: dict, config) -> dict:
+        given = team_input(list(state.get("messages", [])))
+        result = team.invoke({**state, "messages": given}, config=config)
+        new_messages = result["messages"][len(given) :]
+        asked = ACCOUNT_QUESTION.search(_latest_customer_text(state))
+        if asked and state.get("is_verified") and not _invoice_agent_consulted(new_messages):
+            nudge = SystemMessage(content=ANSWER_EVERY_PART, id=f"answer-every-part-{uuid.uuid4().hex[:8]}")
+            retry = team.invoke({**state, "messages": given + [nudge]}, config=config)
+            new_messages = retry["messages"][len(given) + 1 :]
+        # Only this turn's new messages go back into the conversation; the background note
+        # and any one-off instruction stay out of it.
+        return {"messages": new_messages}
+
+    return supervisor_team
+
+
 def build_supervisor(llm=None, catalog_llm=None, invoice_llm=None, knowledge_llm=None, checkpointer=None):
     """Build and compile the routing graph:
 
         START -> ambiguous "track N"? -> clarify      (asks which one; no model call)
+                 their own taste,  -> catalog_agent      (it has the saved preferences)
+                 or what they like?
                  popularity only?  -> catalog_agent      (pattern match; best-sellers
                                       looked up in code, the agent writes the answer)
                  background only?  -> knowledge_agent    (pattern match)
                  otherwise         -> supervisor_team    (LLM supervisor +
-                                      catalog, invoice and knowledge agents)
+                                      catalog, invoice and knowledge agents; asked
+                                      again if it skipped an account question)
 
     Each llm argument is optional; tests pass scripted models, the app uses the
     real model for all of them.
@@ -303,9 +473,9 @@ def build_supervisor(llm=None, catalog_llm=None, invoice_llm=None, knowledge_llm
     ).compile()
 
     router = StateGraph(SupportState)
-    router.add_node("supervisor_team", team)
+    router.add_node("supervisor_team", make_team_node(team))
     router.add_node("catalog_agent", make_popularity_node(build_catalog_agent(catalog_llm or llm)))
-    router.add_node("knowledge_agent", build_knowledge_agent(knowledge_llm or llm))
+    router.add_node("knowledge_agent", make_direct_node(build_knowledge_agent(knowledge_llm or llm)))
     router.add_node("clarify", clarify_node)
     router.add_conditional_edges(
         START,
