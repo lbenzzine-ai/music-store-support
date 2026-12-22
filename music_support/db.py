@@ -16,6 +16,7 @@ Check it from the command line:
 """
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,11 @@ from music_support.config import CHINOOK_URL
 CACHE_PATH = Path(__file__).resolve().parent.parent / "data" / "Chinook_Sqlite.sql"
 
 _engine: Engine | None = None
+
+# All queries share ONE SQLite connection, and the agents can run tool calls in
+# parallel threads (e.g. two genre lookups in one turn). A sqlite3 connection must
+# not be used by two threads at once, so every query takes this lock.
+_lock = threading.RLock()
 
 
 def _load_script() -> str:
@@ -44,15 +50,16 @@ def _load_script() -> str:
 def get_engine() -> Engine:
     """Return the shared in-memory engine, loading Chinook on first use."""
     global _engine
-    if _engine is None:
-        connection = sqlite3.connect(":memory:", check_same_thread=False)
-        connection.executescript(_load_script())
-        _engine = create_engine(
-            "sqlite://",
-            creator=lambda: connection,
-            poolclass=StaticPool,
-        )
-    return _engine
+    with _lock:
+        if _engine is None:
+            connection = sqlite3.connect(":memory:", check_same_thread=False)
+            connection.executescript(_load_script())
+            _engine = create_engine(
+                "sqlite://",
+                creator=lambda: connection,
+                poolclass=StaticPool,
+            )
+        return _engine
 
 
 def run_query(sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -62,7 +69,7 @@ def run_query(sql: str, params: dict[str, Any] | None = None) -> list[dict[str, 
         run_query("SELECT Name FROM Artist WHERE Name LIKE :pattern",
                   {"pattern": "%Miles%"})
     """
-    with get_engine().connect() as conn:
+    with _lock, get_engine().connect() as conn:
         result = conn.execute(text(sql), params or {})
         return [dict(row) for row in result.mappings()]
 

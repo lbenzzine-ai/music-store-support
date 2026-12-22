@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from langchain_core.messages import AIMessage, HumanMessage  # noqa: E402
+from langchain_core.messages import HumanMessage  # noqa: E402
 
 from music_support.agents.supervisor import build_supervisor  # noqa: E402
 from music_support.config import OPENAI_MODEL, require_api_key  # noqa: E402
@@ -48,8 +48,10 @@ CHECKS = [
 ]
 
 
-def agents_used(messages) -> set[str]:
-    return {m.name for m in messages if isinstance(m, AIMessage) and m.name in {CATALOG, INVOICE, KNOWLEDGE}}
+def agents_used(tracker: CallTracker) -> set[str]:
+    """The specialists whose model was called this turn, from the trace. (Not from message
+    names: answers from the shortcut routes are labelled as the front desk's reply.)"""
+    return {a for a in tracker.turn_agents if a in {CATALOG, INVOICE, KNOWLEDGE}}
 
 
 def label(agents: set[str]) -> str:
@@ -74,7 +76,7 @@ def main() -> None:
             {"messages": [HumanMessage(question)], "customer_id": 1, "is_verified": True},
             config={"callbacks": [tracker]},
         )
-        got = agents_used(result["messages"])
+        got = agents_used(tracker)
         ok = got == expected
         passed += ok
         reply = one_line(result["messages"][-1].content)
